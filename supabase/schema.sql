@@ -1,0 +1,154 @@
+-- Pointage chantiers : schéma Supabase (PostgreSQL).
+-- À exécuter une fois dans Supabase : SQL Editor > New query > coller tout ce fichier > Run.
+-- Le script peut être relancé sans danger : il ne supprime ni ne modifie aucune donnée.
+
+-- Types de lieu : chantier, usine…
+create table if not exists public.place_types (
+  id   uuid primary key default gen_random_uuid(),
+  name text not null unique
+);
+
+-- Lieux de travail (chantiers, usine)
+create table if not exists public.sites (
+  id      uuid primary key default gen_random_uuid(),
+  name    text not null unique,
+  client  text,
+  type_id uuid not null references public.place_types(id),
+  active  boolean not null default true
+);
+
+-- Ouvriers et leurs frais fixes
+create table if not exists public.workers (
+  id          uuid primary key default gen_random_uuid(),
+  name        text not null unique,
+  role        text,
+  fixed_day   numeric(10,2) not null default 0,  -- forfait par jour travaillé
+  fixed_month numeric(10,2) not null default 0,  -- forfait mensuel (dû si au moins un jour travaillé)
+  active      boolean not null default true
+);
+
+-- Tarif horaire d'un ouvrier par type de lieu et par type de jour (montants fixes)
+create table if not exists public.rates (
+  worker_id uuid not null references public.workers(id) on delete cascade,
+  type_id   uuid not null references public.place_types(id) on delete cascade,
+  weekday   numeric(10,2),
+  saturday  numeric(10,2),
+  sunday    numeric(10,2),
+  holiday   numeric(10,2),
+  primary key (worker_id, type_id)
+);
+
+-- Tarif spécial « cet ouvrier sur ce lieu » : remplace le tarif par type quand il est rempli
+create table if not exists public.site_rates (
+  worker_id uuid not null references public.workers(id) on delete cascade,
+  site_id   uuid not null references public.sites(id) on delete cascade,
+  weekday   numeric(10,2),
+  saturday  numeric(10,2),
+  sunday    numeric(10,2),
+  holiday   numeric(10,2),
+  primary key (worker_id, site_id)
+);
+
+create table if not exists public.holidays (
+  day   date primary key,
+  label text
+);
+
+-- Heures : une ligne par jour, par ouvrier et par lieu
+create table if not exists public.entries (
+  id         uuid primary key default gen_random_uuid(),
+  work_date  date not null,
+  worker_id  uuid not null references public.workers(id),
+  site_id    uuid not null references public.sites(id),
+  hours      numeric(5,2) not null check (hours > 0 and hours <= 24),
+  note       text,
+  updated_at timestamptz not null default now(),
+  updated_by uuid default auth.uid(),
+  unique (work_date, worker_id, site_id)
+);
+create index if not exists entries_work_date_idx on public.entries (work_date);
+
+-- Trace : qui a encodé ou modifié la ligne en dernier, et quand
+create or replace function public.touch_entry() returns trigger
+language plpgsql set search_path = '' as $$
+begin
+  new.updated_at := now();
+  new.updated_by := auth.uid();
+  return new;
+end $$;
+drop trigger if exists entries_touch on public.entries;
+create trigger entries_touch before insert or update on public.entries
+  for each row execute function public.touch_entry();
+
+-- Frais : liés à un ouvrier, à un lieu, ou aux deux ; « reimburse » = à rembourser à l'ouvrier
+create table if not exists public.expenses (
+  id          uuid primary key default gen_random_uuid(),
+  exp_date    date not null,
+  worker_id   uuid references public.workers(id),
+  site_id     uuid references public.sites(id),
+  category    text,
+  description text,
+  amount      numeric(12,2) not null,
+  reimburse   boolean not null default false,
+  created_at  timestamptz not null default now(),
+  check (worker_id is not null or site_id is not null),
+  check (not reimburse or worker_id is not null)
+);
+create index if not exists expenses_exp_date_idx on public.expenses (exp_date);
+
+-- Comptes autorisés : seules les adresses e-mail de cette liste voient et modifient les données.
+-- Pour autoriser quelqu'un : Table Editor > acces > Insert row, avec son adresse e-mail,
+-- puis créez son compte (Authentication > Users > Add user) avec la même adresse.
+create table if not exists public.acces (
+  email     text primary key,
+  ajoute_le timestamptz not null default now()
+);
+
+-- Vrai si la personne connectée figure dans la liste « acces ».
+create or replace function public.a_acces() returns boolean
+language sql stable security definer set search_path = '' as $$
+  select exists (
+    select 1 from public.acces a
+    where lower(a.email) = lower(coalesce(auth.jwt() ->> 'email', ''))
+  );
+$$;
+revoke all on function public.a_acces() from public, anon;
+grant execute on function public.a_acces() to authenticated;
+
+-- Sécurité.
+-- 1. Droits : seul le rôle « authenticated » (une personne connectée) reçoit des droits sur les tables.
+--    Depuis 2026, Supabase n'expose plus les nouvelles tables automatiquement : ces GRANT sont nécessaires.
+--    Le rôle « anon » (visiteur non connecté) ne reçoit aucun droit.
+-- 2. RLS activé sur chaque table : être connecté ne suffit pas, il faut figurer dans la liste « acces ».
+--    Une personne qui s'inscrirait seule ne verrait donc rien.
+-- 3. La table « acces » elle-même n'a aucune règle : elle ne se lit et ne se modifie que depuis Supabase.
+-- Désactivez aussi les inscriptions publiques (Authentication > Sign In / Providers > « Allow new users to sign up »).
+alter table public.acces enable row level security;
+revoke all on public.acces from anon, authenticated;
+do $$
+declare t text;
+begin
+  foreach t in array array['place_types','sites','workers','rates','site_rates','holidays','entries','expenses'] loop
+    execute format('alter table public.%I enable row level security', t);
+    execute format('revoke all on public.%I from anon', t);
+    execute format('grant select, insert, update, delete on public.%I to authenticated', t);
+    execute format('drop policy if exists "utilisateurs connectes" on public.%I', t);
+    execute format('drop policy if exists "comptes autorises" on public.%I', t);
+    execute format('create policy "comptes autorises" on public.%I for all to authenticated using ((select public.a_acces())) with check ((select public.a_acces()))', t);
+  end loop;
+end $$;
+
+-- Données de départ
+insert into public.place_types (name) values ('Chantier'), ('Usine') on conflict (name) do nothing;
+
+insert into public.holidays (day, label) values
+  ('2026-01-01','Nouvel An'), ('2026-04-06','Lundi de Pâques'), ('2026-05-01','Fête du Travail'), ('2026-05-14','Ascension'),
+  ('2026-05-25','Lundi de Pentecôte'), ('2026-07-21','Fête nationale'), ('2026-08-15','Assomption'), ('2026-11-01','Toussaint'),
+  ('2026-11-11','Armistice'), ('2026-12-25','Noël'),
+  ('2027-01-01','Nouvel An'), ('2027-03-29','Lundi de Pâques'), ('2027-05-01','Fête du Travail'), ('2027-05-06','Ascension'),
+  ('2027-05-17','Lundi de Pentecôte'), ('2027-07-21','Fête nationale'), ('2027-08-15','Assomption'), ('2027-11-01','Toussaint'),
+  ('2027-11-11','Armistice'), ('2027-12-25','Noël'),
+  ('2028-01-01','Nouvel An'), ('2028-04-17','Lundi de Pâques'), ('2028-05-01','Fête du Travail'), ('2028-05-25','Ascension'),
+  ('2028-06-05','Lundi de Pentecôte'), ('2028-07-21','Fête nationale'), ('2028-08-15','Assomption'), ('2028-11-01','Toussaint'),
+  ('2028-11-11','Armistice'), ('2028-12-25','Noël')
+on conflict (day) do nothing;

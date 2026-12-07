@@ -1,0 +1,150 @@
+// Fiche d'un ouvrier : tarif de base par type de lieu, tarifs propres à un lieu, frais fixes, identité.
+// S'ouvre d'un clic sur son nom, depuis n'importe quel écran. Chaque champ s'enregistre dès qu'on le quitte.
+import { T, tr } from "../i18n.js";
+import { DAY_LABELS, DAY_TYPES } from "../calc.js";
+import { h, fill, fmtEur, fmtNum, fmtField, readMoney, toast, byName, openModal } from "../ui.js";
+import { overrideRow, overrideHead } from "./rategrid.js";
+
+export function openWorkerSheet(app, workerId, opts = {}) {
+  const found = app.ctx.workers.get(workerId);
+  if (!found) { toast("Cet ouvrier n'existe plus.", "error"); return null; }
+  const worker = { ...found };
+  let changed = false;
+  let modal = null;
+  // Enregistrements lancés depuis la fiche : on attend qu'ils soient finis avant de rafraîchir l'écran du dessous.
+  let ops = Promise.resolve();
+  const tracked = (fn) => (...args) => { const p = fn(...args); ops = ops.then(() => p).catch(() => {}); return p; };
+
+  const rateOf = (typeId) => app.ctx.rates.get(workerId + "|" + typeId) || { workerId, typeId, weekday: null, saturday: null, sunday: null, holiday: null };
+  const types = [...app.ref.types].sort(byName);
+
+  // ---------------------------------------------------------------- identité et frais fixes
+  const nameIn = h("input", { type: "text", id: "ws-name", value: worker.name || "", maxlength: "80" });
+  const roleIn = h("input", { type: "text", id: "ws-role", value: worker.role || "", maxlength: "60", placeholder: "Soudeur, monteur…" });
+  const activeIn = h("input", { type: "checkbox", id: "ws-active", checked: worker.active !== false });
+  const fdIn = h("input", { type: "text", inputmode: "decimal", class: "money", id: "ws-fd", value: fmtField(worker.fixedDay || ""), placeholder: "0" });
+  const fmIn = h("input", { type: "text", inputmode: "decimal", class: "money", id: "ws-fm", value: fmtField(worker.fixedMonth || ""), placeholder: "0" });
+  const resetIdentity = () => {
+    nameIn.value = worker.name || ""; roleIn.value = worker.role || ""; activeIn.checked = worker.active !== false;
+    fdIn.value = fmtField(worker.fixedDay || ""); fmIn.value = fmtField(worker.fixedMonth || "");
+  };
+  const saveIdentity = tracked(async () => {
+    if (!nameIn.value.trim()) { toast("Le nom ne peut pas être vide.", "error"); resetIdentity(); return; }
+    const d = readMoney(fdIn, { allowEmpty: false }), m = readMoney(fmIn, { allowEmpty: false });
+    if (d === undefined || m === undefined) { resetIdentity(); return; }
+    const next = { ...worker, name: nameIn.value.trim(), role: roleIn.value.trim() || null, fixedDay: d, fixedMonth: m, active: activeIn.checked };
+    try {
+      await app.saveRef("workers", next);
+      Object.assign(worker, next);
+      changed = true;
+      refresh();
+    } catch (err) { toast("Non enregistré : " + err.message, "error"); resetIdentity(); }
+  });
+  for (const el of [nameIn, roleIn, activeIn, fdIn, fmIn]) el.addEventListener("change", saveIdentity);
+
+  // ---------------------------------------------------------------- tarifs par type de lieu
+  const rateInputs = new Map();
+  const rateRows = types.map((t) => h("tr", null, h("th", { scope: "row" }, t.name), DAY_TYPES.map((d) => {
+    const input = h("input", { type: "text", inputmode: "decimal", class: "money", id: `ws-r-${t.id}-${d}`, value: fmtField(rateOf(t.id)[d]),
+      "aria-label": T`Tarif ${t.name}, ${DAY_LABELS[d]}` });
+    rateInputs.set(t.id + "|" + d, input);
+    input.addEventListener("change", tracked(async () => {
+      const v = readMoney(input);
+      if (v === undefined) { input.value = fmtField(rateOf(t.id)[d]); return; }
+      input.value = fmtField(v);
+      try { await app.saveRef("rates", { ...rateOf(t.id), [d]: v }); changed = true; syncSites(); refresh(); }
+      catch (err) { toast("Non enregistré : " + err.message, "error"); input.value = fmtField(rateOf(t.id)[d]); }
+    }));
+    return h("td", { class: "num" }, input);
+  })));
+  const fillBtn = h("button", { type: "button", class: "btn small", id: "ws-fill", onclick: tracked(async () => {
+    const todo = types.map((t) => rateOf(t.id)).filter((r) => r.weekday > 0 && DAY_TYPES.some((d) => !(r[d] > 0)));
+    if (!todo.length) { toast("Aucune case vide à compléter : renseignez d'abord le tarif semaine.", "info"); return; }
+    try {
+      for (const r of todo) {
+        await app.saveRef("rates", { ...r, saturday: r.saturday > 0 ? r.saturday : r.weekday, sunday: r.sunday > 0 ? r.sunday : r.weekday, holiday: r.holiday > 0 ? r.holiday : r.weekday });
+      }
+      changed = true;
+      for (const t of types) for (const d of DAY_TYPES) rateInputs.get(t.id + "|" + d).value = fmtField(rateOf(t.id)[d]);
+      syncSites();
+      refresh();
+    } catch (err) { toast("Incomplet : " + err.message, "error"); }
+  }) }, "Recopier le tarif semaine dans les cases vides");
+
+  // ---------------------------------------------------------------- tarifs propres à un lieu
+  // Tous les lieux actifs sont listés : case vide = tarif de base, case remplie = tarif propre à ce lieu.
+  const siteRows = app.ref.sites
+    .filter((x) => x.active !== false || app.ctx.siteRates.has(workerId + "|" + x.id))
+    .sort((x, y) => app.typeName(x.typeId).localeCompare(app.typeName(y.typeId), "fr") || byName(x, y))
+    .map((x) => overrideRow(app, { workerId, siteId: x.id, label: x.name, meta: app.typeName(x.typeId), idPrefix: "ws-sr-" + x.id, tracked,
+      onSaved: () => { changed = true; refresh(); } }));
+  const syncSites = () => { for (const r of siteRows) r.sync(); };
+  const siteFilter = h("input", { type: "search", id: "ws-site-filter", placeholder: "Filtrer les lieux…", "aria-label": "Filtrer les lieux",
+    oninput: () => { const q = siteFilter.value.trim().toLowerCase(); for (const r of siteRows) r.tr.hidden = !!q && !r.tr.dataset.text.includes(q); } });
+
+  // ---------------------------------------------------------------- résumé du mois
+  const monthLine = h("p", { class: "sheet-month", id: "ws-month" });
+  function refresh() {
+    if (modal) modal.box.querySelector(".modal-head h2").textContent = worker.name;
+    const s = app.summary.workers.get(workerId);
+    if (!s) { fill(monthLine, T`${app.monthLabel()} : aucune heure ni frais encodé.`); return; }
+    fill(monthLine, T`${app.monthLabel()} : ${fmtNum(s.hoursTotal)} h · main-d'œuvre ${fmtEur(s.labour)} · frais fixes ${fmtEur(s.fixed)} · à rembourser ${fmtEur(s.refund)} · `,
+      h("strong", { id: "ws-total" }, "total dû " + fmtEur(s.total)),
+      s.missing ? h("span", { class: "chip warn" }, T`${s.missing} ligne${s.missing > 1 ? "s" : ""} sans tarif`) : null);
+  }
+
+  const body = h("div", { class: "sheet" },
+    monthLine,
+    h("section", { class: "sheet-section" },
+      h("h3", null, "Tarif de base (€/h)"),
+      types.length ? h("div", { class: "sheet-scroll" }, h("table", { class: "list form-table sheet-table", id: "ws-rates" },
+        h("thead", null, h("tr", null, h("th", null, "Type de lieu"), DAY_TYPES.map((d) => h("th", { class: "num" }, DAY_LABELS[d])))),
+        h("tbody", null, rateRows))) : h("p", { class: "muted" }, "Créez d'abord un type de lieu dans Paramètres > Lieux."),
+      h("div", { class: "form-row" }, fillBtn, h("span", { class: "muted hint" }, "S'applique à tous les lieux de ce type, sauf tarif propre ci-dessous. Une case vide = pas de tarif : heures signalées et comptées à 0 €."))),
+    h("section", { class: "sheet-section" },
+      h("h3", null, "Tarifs par lieu (€/h)"),
+      h("p", { class: "muted hint" }, "Laissez vide pour appliquer le tarif de base, rappelé en gris dans la case. Remplissez pour donner à cet ouvrier un tarif propre à ce lieu."),
+      siteRows.length > 10 ? siteFilter : null,
+      siteRows.length ? h("div", { class: "sheet-scroll" }, h("table", { class: "list form-table sheet-table", id: "ws-sites" }, overrideHead("Lieu"), h("tbody", null, siteRows.map((r) => r.tr))))
+        : h("p", { class: "muted" }, "Aucun lieu actif. Créez-les dans Paramètres > Lieux.")),
+    h("section", { class: "sheet-section" },
+      h("h3", null, "Frais fixes"),
+      h("div", { class: "form-row" },
+        h("div", { class: "field narrow" }, h("label", { for: "ws-fd" }, "Par jour travaillé (€)"), fdIn),
+        h("div", { class: "field narrow" }, h("label", { for: "ws-fm" }, "Par mois (€)"), fmIn),
+        h("span", { class: "muted hint" }, "L'un, l'autre ou les deux. Le forfait mensuel est dû dès un jour travaillé dans le mois."))),
+    h("section", { class: "sheet-section" },
+      h("h3", null, "Identité"),
+      h("div", { class: "form-row" },
+        h("div", { class: "field grow" }, h("label", { for: "ws-name" }, "Nom"), nameIn),
+        h("div", { class: "field grow" }, h("label", { for: "ws-role" }, "Fonction"), roleIn),
+        h("label", { class: "check", for: "ws-active" }, activeIn, h("span", null, "Actif (proposé dans les listes de saisie)")))));
+
+  modal = openModal({
+    title: worker.name,
+    id: "worker-sheet",
+    wide: true,
+    body,
+    actions: [
+      { label: "Supprimer l'ouvrier", kind: "danger push-left", id: "ws-delete", onClick: async (close) => {
+        const ok = await app.confirm(T`Supprimer ${worker.name} et ses tarifs ? S'il a déjà des heures ou des frais, décochez plutôt « Actif ».`, { title: "Supprimer", okLabel: "Supprimer", danger: true });
+        if (!ok) return;
+        try { await app.removeRef("workers", worker); changed = true; close(); }
+        catch (err) { toast(err.message, "error"); }
+      } },
+      { label: "Voir son relevé du mois", id: "ws-statement", onClick: (close) => {
+        app.ui.st = { tab: "ouvriers", workerId };
+        app.view = "releves";
+        changed = true;
+        close();
+        app.go("releves");
+      } },
+      { label: "Fermer", kind: "primary", id: "ws-close", onClick: (close) => close() },
+    ],
+    onClose: () => { ops.then(() => { if (changed) app.render(); if (opts.onClosed) opts.onClosed(); }); },
+  });
+  refresh();
+  const firstEmpty = [...rateInputs.values()].find((i) => !i.value) || rateInputs.values().next().value;
+  if (firstEmpty) firstEmpty.focus();
+  return modal;
+}

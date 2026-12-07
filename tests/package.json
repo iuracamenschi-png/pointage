@@ -1,0 +1,7 @@
+{
+  "name": "pointage-tests",
+  "private": true,
+  "type": "module",
+  "scripts": { "test": "node calc.test.mjs && node db-test.mjs && node ui-test.mjs" },
+  "devDependencies": { "@electric-sql/pglite": "^0.6.1", "puppeteer-core": "^26.0.0" }
+}

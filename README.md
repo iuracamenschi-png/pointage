@@ -1,0 +1,125 @@
+# Pointage chantiers
+
+Site de saisie des heures des ouvriers, par lieu de travail et par jour, avec calcul de ce qui est dû
+à chaque ouvrier en fin de mois et du coût de chaque lieu.
+
+Site statique (HTML, CSS, JavaScript, sans étape de compilation) + base de données Supabase.
+
+## Ce que fait le site
+
+| Écran | Usage |
+|---|---|
+| **Calendrier** | Grille du mois : une ligne par lieu et par ouvrier, une colonne par jour. On tape les heures dans les cases. Vue « par lieu » ou « par ouvrier ». |
+| **Jour** | Fiche d'une date : lignes d'heures avec notes, ajout d'une équipe entière sur un lieu, copie du dernier jour encodé. |
+| **Frais** | Achats liés à un lieu, dépenses avancées par un ouvrier et à lui rembourser. |
+| **Relevés** | Par ouvrier : heures, main-d'œuvre, frais fixes, remboursements, total dû, détail jour par jour, impression et export CSV. Par lieu : coût du mois. |
+| **Fiche ouvrier** | Un clic sur le nom d'un ouvrier, depuis n'importe quel écran : son tarif de base par type de lieu et par jour, ses tarifs propres lieu par lieu (tous les lieux sont listés, le tarif de base est rappelé en gris), ses frais fixes, son total du mois. |
+| **Fiche lieu** | Un clic sur le nom d'un lieu : les tarifs propres des ouvriers sur ce lieu, son nom, son client, son type, son coût du mois. |
+| **Création rapide** | Depuis le calendrier : « Nouvel ouvrier », « Nouveau lieu », ou « Créer… » dans les listes d'ajout. La fiche du nouvel ouvrier s'ouvre aussitôt pour régler ses tarifs. |
+| **Paramètres** | Liste des ouvriers, lieux et types de lieu, grille de tous les tarifs (saisie en masse), jours fériés, exports. |
+
+## Règles de calcul
+
+- **Type de jour** : férié (liste des jours fériés) > dimanche > samedi > semaine.
+- **Tarif horaire** d'une ligne, en euros, montant fixe :
+  1. le tarif propre « cet ouvrier sur ce lieu », s'il est rempli pour ce type de jour ;
+  2. sinon le tarif de base de l'ouvrier pour le type du lieu (chantier, usine…) et ce type de jour ;
+  3. sinon la ligne est signalée « tarif manquant » et comptée à 0 €.
+- **Montant** d'une ligne = heures × tarif, arrondi au centime.
+- **Frais fixes** d'un ouvrier = forfait par jour travaillé × nombre de jours avec des heures
+  + forfait mensuel s'il a travaillé au moins un jour dans le mois. Les deux se règlent par ouvrier.
+- **Total dû à un ouvrier** = main-d'œuvre + frais fixes + frais à rembourser.
+- **Coût d'un lieu** = main-d'œuvre prestée sur ce lieu + frais liés à ce lieu.
+  Les frais fixes des ouvriers ne sont pas répartis par lieu.
+- Un ouvrier ne peut pas dépasser 24 h sur une même date, tous lieux confondus.
+
+Ces règles sont dans `js/calc.js` et testées dans `tests/calc.test.mjs`.
+
+## Langues
+
+Français et russe. Le bouton « Русский » / « Français » de la barre du haut bascule toute l'interface ; le choix est gardé
+sur l'appareil. Le français est la langue du code : `js/i18n-ru.js` est un dictionnaire « texte français → texte russe ».
+Un texte absent du dictionnaire reste affiché en français. Les exports CSV restent en français.
+Pour ajouter une langue : copier `js/i18n-ru.js`, le traduire, et l'ajouter dans `js/i18n.js` (`DICTS` et `LANGS`).
+
+## Apparence
+
+Charte SIC du site web : bleu `#237AFE`, anthracite `#232327`, gris de la charte, titres Space Grotesk Bold,
+texte DM Sans, boutons pilule, barre du haut anthracite. Thèmes clair et sombre.
+Ni logo ni nom de société : la barre affiche seulement « Pointage ».
+
+## Mise en ligne
+
+### 1. Supabase (la base de données)
+
+1. Créez un projet sur supabase.com, dans une **région de l'Union européenne**.
+2. `SQL Editor` > `New query` : collez tout le contenu de `supabase/schema.sql`, puis `Run`.
+   Le script crée les tables, les droits, les règles de sécurité, les types « Chantier » et « Usine »
+   et les jours fériés légaux belges 2026 à 2028.
+3. `Table Editor` > `acces` > `Insert row` : ajoutez l'adresse e-mail de chaque personne autorisée.
+   Sans cette ligne, un compte connecté ne voit rien et ne peut rien écrire.
+4. `Authentication` > `Users` > `Add user` : créez le compte de chaque personne (même e-mail, mot de passe, « Auto Confirm User »).
+5. `Authentication` > `Sign In / Providers` : désactivez « Allow new users to sign up ».
+6. `Project Settings` > `API Keys` : notez l'adresse du projet et la clé **publishable** (`sb_publishable_…`).
+
+### 2. Configuration du site
+
+Dans `js/config.js`, renseignez `supabaseUrl` et `supabaseKey` (la clé publishable).
+Tant que ces deux valeurs sont vides, le site tourne en **mode démo** : les données restent dans le navigateur.
+
+Ne mettez jamais la clé `sb_secret_…` (ni l'ancienne clé `service_role`) dans ce fichier : le site refuse de démarrer si c'est le cas.
+
+### 3. GitHub et hébergement
+
+Poussez ce dossier dans un dépôt GitHub, puis publiez-le :
+
+- **Dépôt privé + Netlify ou Cloudflare Pages** (conseillé) : reliez le dépôt, dossier publié = racine, aucune commande de build.
+- **GitHub Pages** : `Settings` > `Pages` > branche `main`, dossier `/ (root)`. Avec un compte GitHub gratuit,
+  GitHub Pages demande un dépôt public : le code serait visible de tous (pas les données, protégées par le login).
+
+Le site a besoin d'être servi en HTTPS par un serveur : ouvrir `index.html` par double-clic ne fonctionne pas.
+
+## Sécurité
+
+- Les données ne sont lisibles et modifiables que par un compte connecté **et** inscrit dans la table `acces` :
+  droits SQL accordés au seul rôle `authenticated`, RLS activé sur toutes les tables avec la règle « comptes autorisés »,
+  aucun droit pour le rôle `anon`. Une personne qui s'inscrirait seule ne verrait rien.
+- La table `acces` ne se lit et ne se modifie que depuis Supabase, jamais depuis le site.
+- Tous les comptes autorisés ont les mêmes droits : ils voient les heures, les tarifs et les montants.
+- Le conseiller de sécurité Supabase signale deux points voulus : `acces` sans règle RLS (elle est fermée exprès)
+  et la fonction `a_acces()` appelable par un compte connecté (elle ne renvoie que « oui » ou « non » pour ce compte).
+- La clé publishable est publique par conception. La protection vient du login et des règles ci-dessus.
+- Les heures gardent la trace du dernier compte qui les a modifiées (`entries.updated_by`, `updated_at`).
+- Plan gratuit Supabase : projet mis en pause après une semaine sans activité, pas de sauvegarde automatique.
+  Pour un usage réel, prévoyez le plan Pro ou un export CSV mensuel (Paramètres > Données).
+
+## Tests
+
+```
+node tests/calc.test.mjs          # règles de calcul
+cd tests && npm install
+node db-test.mjs                  # schéma SQL sur un vrai PostgreSQL embarqué + couche de données
+node ui-test.mjs                  # le site dans Chrome, en mode démo (variable CHROME_PATH si besoin)
+```
+
+`db-test.mjs` exécute `schema.sql` sur PGlite avec les rôles `anon` et `authenticated`, puis fait passer
+la couche `SupaStore` du site par un faux client qui traduit ses appels en SQL.
+`ui-test.mjs` rejoue aussi le site en mode en ligne avec un faux client en mémoire (connexion, écrans, colonnes envoyées).
+Ces tests ne remplacent pas un essai sur un vrai projet Supabase : le login et l'API réelle ne sont pas couverts.
+
+## Fichiers
+
+```
+index.html            page unique
+css/style.css         styles, thèmes clair et sombre, impression
+js/config.js          adresse et clé Supabase (vides = mode démo)
+js/calc.js            règles de calcul, sans dépendance
+js/store.js           accès aux données : mode démo (navigateur) ou Supabase
+js/app.js             démarrage, navigation, état partagé
+js/i18n.js            mécanisme de traduction ; js/i18n-ru.js : dictionnaire russe
+js/ui.js              outils d'interface
+js/views/             un fichier par écran, plus les fiches (worker.js, site.js, rategrid.js) et la création rapide (create.js)
+js/vendor/supabase.js bibliothèque supabase-js 2.119.2 (copie locale)
+supabase/schema.sql   tables, droits, règles RLS, données de départ
+tests/                tests automatiques
+```

@@ -1,0 +1,440 @@
+import puppeteer from "puppeteer-core";
+import { spawn } from "node:child_process";
+import { mkdirSync } from "node:fs";
+
+const PORT = 8765, URL0 = `http://127.0.0.1:${PORT}/`;
+const server = spawn("node", [new URL("serve.mjs", import.meta.url).pathname, new URL("..", import.meta.url).pathname, String(PORT)], { stdio: "pipe" });
+process.on("exit", () => server.kill());
+await new Promise((ok, ko) => { server.stdout.once("data", ok); server.stderr.once("data", (d) => ko(new Error("serveur de test : " + d))); });
+mkdirSync(new URL("shots", import.meta.url).pathname, { recursive: true });
+
+const browser = await puppeteer.launch({ executablePath: process.env.CHROME_PATH || "/usr/bin/google-chrome", headless: "new", args: ["--no-sandbox", "--disable-gpu", "--lang=fr-BE"] });
+const page = await browser.newPage();
+await page.setViewport({ width: 1500, height: 950 });
+await page.emulateMediaFeatures([{ name: "prefers-color-scheme", value: process.env.THEME || "light" }]);
+const problems = [];
+page.on("pageerror", (e) => problems.push("pageerror: " + e.message));
+page.on("console", (m) => { if (m.type() === "error" && !/fonts\.g|ERR_|Failed to load resource/.test(m.text())) problems.push("console: " + m.text()); });
+
+let pass = 0, fail = 0;
+const check = (name, cond, extra = "") => { if (cond) pass++; else { fail++; console.log("ÉCHEC", name, extra); } };
+const text = (sel) => page.$eval(sel, (el) => el.textContent.replace(/[  ]/g, " ").trim());
+const eur = (n) => new Intl.NumberFormat("fr-BE", { style: "currency", currency: "EUR" }).format(n).replace(/[  ]/g, " ");
+const shot = (name) => page.screenshot({ path: new URL(`shots/${name}.png`, import.meta.url).pathname });
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const settle = async () => { await page.evaluate(() => window.pointage.queue); await sleep(60); };
+const leaks = (pg) => pg.evaluate(() => {
+  const bad = [], walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+    const t = n.textContent.trim();
+    if (n.parentElement.closest("script, style, textarea")) continue;
+    if (/^(null|undefined|false|true|NaN)$/.test(t) || /\[object |(€|h)(null|undefined)|NaN/.test(t)) bad.push(t.slice(0, 60));
+  }
+  return bad;
+});
+const noLeak = async (name, pg = page) => { const bad = await leaks(pg); check("pas de texte parasite : " + name, bad.length === 0, JSON.stringify(bad)); };
+
+await page.evaluateOnNewDocument(() => {
+  let kept = []; try { kept = JSON.parse(sessionStorage.getItem("__i18n") || "[]"); } catch (e) { /* ignoré */ }
+  window.__i18nCollect = new Set(kept);
+  addEventListener("pagehide", () => { try { sessionStorage.setItem("__i18n", JSON.stringify([...window.__i18nCollect])); } catch (e) { /* ignoré */ } });
+});
+// La démo se teste toujours avec une configuration vide, même si js/config.js pointe vers la vraie base.
+await page.setRequestInterception(true);
+page.on("request", (req) => (req.url().endsWith("/js/config.js")
+  ? req.respond({ contentType: "text/javascript", body: 'window.POINTAGE_CONFIG = { supabaseUrl: "", supabaseKey: "" };' }) : req.continue()));
+await page.goto(URL0, { waitUntil: "networkidle2" });
+await page.waitForSelector("#cal, .empty");
+// Mois de référence fixe : décembre 2026, avec le jeu d'exemple.
+await page.evaluate(async () => { const a = window.pointage; a.store.seedExample(2026, 12); a.today = "2026-12-07"; a.day = "2026-12-07"; await a.loadRef(); await a.setMonth(2026, 12); });
+await page.waitForSelector("#cal");
+check("bandeau démo", (await text("#demo-bar")).startsWith("Mode démo"));
+check("mois affiché", (await text("#month-label")) === "Décembre 2026", await text("#month-label"));
+
+// --- 1. Totaux du calendrier, vérifiés contre un calcul indépendant à la main
+// Ouvrier exemple 1 : 7 j × 8 h × 45 = 2520 ; 3/12 : 4×45 + 4×38 = 332 ; 9/12 : 4×45 + 4×50 (spécial) = 380 ; 2 samedis × 5 h × 60 = 600
+// main-d'œuvre 3832 ; 11 jours × 15 € = 165 ; remboursement 62,40 → 4059,40
+const w1 = await page.evaluate(() => { const a = window.pointage; const id = a.ref.workers.find((w) => w.name === "Ouvrier exemple 1").id; const s = a.summary.workers.get(id);
+  return { id, labour: s.labour, hours: s.hoursTotal, days: s.days.size, fixed: s.fixed, refund: s.refund, total: s.total }; });
+check("ex1 heures", w1.hours === 82, JSON.stringify(w1));
+check("ex1 main-d'œuvre", w1.labour === 3832, JSON.stringify(w1));
+check("ex1 jours", w1.days === 11);
+check("ex1 frais fixes", w1.fixed === 165);
+check("ex1 remboursement", w1.refund === 62.4);
+check("ex1 total", w1.total === 4059.4, String(w1.total));
+// Ouvrier exemple 2 : jours ouvrés 1,2,3,4,7,8,9,10,11 = 9 j × 8 h × 42 = 3024 ; forfait mensuel 150 → 3174
+const w2 = await page.evaluate(() => { const a = window.pointage; const id = a.ref.workers.find((w) => w.name === "Ouvrier exemple 2").id; const s = a.summary.workers.get(id); return { labour: s.labour, fixed: s.fixed, total: s.total }; });
+check("ex2 total", w2.labour === 3024 && w2.fixed === 150 && w2.total === 3174, JSON.stringify(w2));
+// ex3 : 9 j × 8 × 48 = 3456, pas de fixe ; ex4 : 9 j × 7,5 × 32 = 2160 + 9 × 10 = 90 → 2250
+const tot = await page.evaluate(() => window.pointage.summary.totals);
+const expectDue = 4059.4 + 3174 + 3456 + 2250;
+check("total dû", Math.abs(tot.due - expectDue) < 0.005, `${tot.due} vs ${expectDue}`);
+check("kpi total dû", (await text("#kpi-due")) === eur(expectDue), await text("#kpi-due"));
+check("kpi heures", (await text("#kpi-hours")) === "293,5 h", await text("#kpi-hours"));
+check("pas d'alerte tarif", await page.$eval("#missing-alert", (el) => el.hidden));
+const grand = await page.$eval("#cal tfoot tr td.amt", (el) => el.textContent.replace(/[  ]/g, " "));
+check("pied de tableau = main-d'œuvre", grand === eur(tot.labour), grand);
+await shot("01-calendrier"); await noLeak("calendrier");
+
+// --- 2. Saisie dans une case : ex4 sur Beta le 14/12 (lundi), 7h30 → 7,5 h × 32 = 240
+const ids = await page.evaluate(() => { const a = window.pointage; const f = (l, n) => l.find((x) => x.name.startsWith(n)).id;
+  return { w1: f(a.ref.workers, "Ouvrier exemple 1"), w4: f(a.ref.workers, "Ouvrier exemple 4"), alpha: f(a.ref.sites, "Chantier Alpha"), beta: f(a.ref.sites, "Chantier Beta"), usine: f(a.ref.sites, "Usine") }; });
+const cell = `#c-${ids.beta}-${ids.w4}-14`;
+await page.click(cell);
+await page.keyboard.type("7h30");
+await page.keyboard.press("Enter");
+await settle();
+check("case reformatée", (await page.$eval(cell, (el) => el.value)) === "7,5", await page.$eval(cell, (el) => el.value));
+const after = await page.evaluate(() => window.pointage.summary.totals);
+check("total après saisie", Math.abs(after.due - (expectDue + 240 + 10)) < 0.005, String(after.due));
+check("kpi mis à jour", (await text("#kpi-due")) === eur(expectDue + 250), await text("#kpi-due"));
+check("état enregistré", (await text("#save-state")) === "Enregistré");
+const stored = await page.evaluate(() => JSON.parse(localStorage.getItem("pointage-demo-v1")).entries.filter((e) => e.date === "2026-12-14").length);
+check("persisté", stored === 1);
+// saisie invalide refusée
+await page.click(cell); await page.keyboard.type("abc"); await page.keyboard.press("Tab"); await settle();
+check("saisie invalide annulée", (await page.$eval(cell, (el) => el.value)) === "7,5");
+// plus de 24 h refusé : ex1 a déjà 8 h le 1/12 sur Alpha → 17 h sur l'usine impossible ; on ajoute la ligne usine d'abord (elle existe déjà)
+const cellU = `#c-${ids.usine}-${ids.w1}-1`;
+await page.click(cellU); await page.keyboard.type("17"); await page.keyboard.press("Tab"); await settle();
+check("plus de 24 h refusé", (await page.$eval(cellU, (el) => el.value)) === "");
+// effacement
+await page.click(cell); await page.keyboard.press("Backspace"); await page.keyboard.press("Tab"); await settle();
+check("effacement", Math.abs((await page.evaluate(() => window.pointage.summary.totals.due)) - expectDue) < 0.005);
+// navigation clavier : flèche bas
+await page.click(`#c-${ids.alpha}-${ids.w1}-1`); await page.keyboard.press("ArrowDown");
+const focused = await page.evaluate(() => document.activeElement.id);
+check("flèche bas", focused.endsWith("-1") && focused !== `c-${ids.alpha}-${ids.w1}-1`, focused);
+
+// --- 3. Regroupement par ouvrier : mêmes totaux
+await page.click("#group-worker"); await page.waitForSelector("#cal");
+check("par ouvrier : total", (await page.$eval("#cal tfoot tr td.amt", (el) => el.textContent.replace(/[  ]/g, " "))) === eur(tot.labour));
+const groupsN = await page.$$eval("#cal tr.group", (l) => l.length);
+check("par ouvrier : 4 groupes", groupsN === 4, String(groupsN));
+await shot("02-calendrier-par-ouvrier");
+await page.click("#group-site");
+
+// --- 4. Nouvel ouvrier : sa fiche s'ouvre aussitôt ; on y règle frais fixes, tarifs et tarifs spéciaux
+await page.click("#tab-parametres"); await page.waitForSelector("#new-worker");
+await page.type("#new-w-name", "Ouvrier sans tarif"); await page.click("#new-w-submit");
+await page.waitForSelector("#worker-sheet");
+check("fiche ouverte à la création", (await text("#worker-sheet .modal-head h2")) === "Ouvrier sans tarif");
+await page.click("#ws-fd"); await page.keyboard.type("12,5"); await page.keyboard.press("Tab"); await settle();
+// Échap pendant une saisie : le champ est enregistré avant la fermeture
+await page.click("#ws-role"); await page.keyboard.type("Monteur"); await page.keyboard.press("Escape"); await settle(); await sleep(150);
+check("fiche fermée par Échap", !(await page.$("#worker-sheet")));
+const w5 = await page.evaluate(() => { const w = window.pointage.ref.workers.find((x) => x.name === "Ouvrier sans tarif"); return w && { id: w.id, fd: w.fixedDay, role: w.role }; });
+check("ouvrier créé, saisie en cours gardée", w5 && w5.fd === 12.5 && w5.role === "Monteur", JSON.stringify(w5));
+check("liste : tarifs à renseigner", (await page.$eval(`#workers-table tr[data-id="${w5.id}"]`, (el) => el.textContent)).includes("Tarifs à renseigner"));
+await shot("03-parametres-ouvriers"); await noLeak("paramètres ouvriers");
+await page.click("#tab-jour"); await page.waitForSelector("#day-add");
+check("fiche du 7/12", (await text(".toolbar h1")).toLowerCase() === "lundi 7 décembre 2026", await text(".toolbar h1"));
+await page.select("#add-worker", w5.id); await page.select("#add-site", ids.alpha); await page.type("#add-hours", "6"); await page.type("#add-note", "Essai");
+await page.click("#add-submit"); await settle();
+check("ligne ajoutée", await page.evaluate((id) => window.pointage.entries.some((e) => e.workerId === id && e.date === "2026-12-07" && e.hours === 6 && e.note === "Essai"), w5.id));
+check("alerte tarif (jour)", (await page.$$(".alert.warn")).length === 1);
+check("nom cliquable (jour)", (await page.$$(`#day-table button.name-link[data-worker="${w5.id}"]`)).length === 1);
+await shot("04-jour"); await noLeak("jour");
+await page.click("#tab-calendrier"); await page.waitForSelector("#cal");
+check("alerte tarif (calendrier)", !(await page.$eval("#missing-alert", (el) => el.hidden)));
+check("case signalée", await page.$eval(`#c-${ids.alpha}-${w5.id}-7`, (el) => el.classList.contains("warn")));
+// clic sur le nom dans le calendrier → fiche, curseur sur le premier tarif vide ; 6 h × 40 = 240 + 12,5 de fixe
+const typeCh = await page.evaluate(() => window.pointage.ref.types.find((t) => t.name === "Chantier").id);
+await page.click(`#cal button.name-link[data-worker="${w5.id}"]`); await page.waitForSelector("#worker-sheet");
+check("curseur sur le premier tarif vide", (await page.evaluate(() => document.activeElement.id)) === `ws-r-${typeCh}-weekday`, await page.evaluate(() => document.activeElement.id));
+await page.keyboard.type("40"); await page.keyboard.press("Tab"); await settle();
+check("total dans la fiche", (await text("#ws-total")) === "total dû " + eur(252.5), await text("#ws-total"));
+// tous les lieux sont listés ; le tarif de base est rappelé en gris ; tarif propre sur Alpha : 6 h × 42 = 252
+check("fiche : tous les lieux listés", (await page.$$("#ws-sites tbody tr")).length === 3);
+check("fiche : tarif de base rappelé", (await page.$eval(`#ws-sr-${ids.alpha}-weekday`, (el) => el.placeholder)) === "40" && (await page.$eval(`#ws-sr-${ids.usine}-weekday`, (el) => el.placeholder)) === "–");
+await page.type(`#ws-sr-${ids.alpha}-weekday`, "42"); await page.keyboard.press("Tab"); await settle();
+check("tarif par lieu appliqué", (await text("#ws-total")) === "total dû " + eur(264.5), await text("#ws-total"));
+check("repère tarif propre", !(await page.$eval(`#ws-sites tr[data-site="${ids.alpha}"] .chip.own`, (el) => el.hidden)) && (await page.$eval(`#ws-sites tr[data-site="${ids.beta}"] .chip.own`, (el) => el.hidden)));
+await shot("05-fiche-ouvrier"); await noLeak("fiche ouvrier");
+await page.click(`#ws-sites tr[data-site="${ids.alpha}"] button.icon-btn`); await settle(); await sleep(100);
+check("retour au tarif de base", (await text("#ws-total")) === "total dû " + eur(252.5) && (await page.evaluate((k) => window.pointage.ctx.siteRates.has(k), `${w5.id}|${ids.alpha}`)) === false, await text("#ws-total"));
+await page.click("#ws-close"); await sleep(200);
+check("calendrier rafraîchi après la fiche", await page.$eval("#missing-alert", (el) => el.hidden));
+check("case plus signalée", !(await page.$eval(`#c-${ids.alpha}-${w5.id}-7`, (el) => el.classList.contains("warn"))));
+const s5 = await page.evaluate((id) => { const s = window.pointage.summary.workers.get(id); return { labour: s.labour, fixed: s.fixed, total: s.total, missing: s.missing }; }, w5.id);
+check("tarif appliqué", s5.labour === 240 && s5.fixed === 12.5 && s5.total === 252.5 && s5.missing === 0, JSON.stringify(s5));
+// fiche d'un lieu depuis le calendrier : tarifs des ouvriers sur ce chantier
+await page.click(`#cal tr.group button.name-link[data-site="${ids.beta}"]`); await page.waitForSelector("#site-sheet");
+const w3 = await page.evaluate(() => window.pointage.ref.workers.find((w) => w.name === "Ouvrier exemple 3").id);
+check("fiche lieu : ouvriers du chantier", (await page.$$("#ss-workers tbody tr")).length === 3, String((await page.$$("#ss-workers tbody tr")).length));
+check("fiche lieu : tarif propre et tarif de base", (await page.$eval(`#ss-sr-${w1.id}-weekday`, (el) => el.value)) === "50" && (await page.$eval(`#ss-sr-${w3}-weekday`, (el) => el.placeholder)) === "48" && (await page.$eval(`#ss-sr-${w3}-saturday`, (el) => el.placeholder)) === "62");
+await page.type(`#ss-sr-${w3}-weekday`, "52"); await page.keyboard.press("Tab"); await settle();
+check("fiche lieu : 9 j × 8 h × 52 = 3744", (await page.evaluate((id) => window.pointage.summary.workers.get(id).labour, w3)) === 3744);
+await shot("05c-fiche-lieu"); await noLeak("fiche lieu");
+await page.click(`#ss-workers tr[data-worker="${w3}"] button.icon-btn`); await settle(); await sleep(100);
+check("fiche lieu : retour au tarif de base", (await page.evaluate((id) => window.pointage.summary.workers.get(id).labour, w3)) === 3456);
+await page.click("#ss-all"); await sleep(50);
+check("fiche lieu : tous les ouvriers actifs", (await page.$$("#ss-workers tbody tr")).length === 5);
+await page.click("#ss-close"); await sleep(150);
+// créer un ouvrier directement depuis le calendrier : il arrive sur la ligne du lieu et sa fiche s'ouvre
+await page.select("#add-" + ids.usine, "__nouveau__"); await page.waitForSelector("#new-worker-dialog");
+await page.type("#nw-name", "Créé au calendrier"); await page.keyboard.press("Enter");
+await page.waitForSelector("#worker-sheet");
+const w6 = await page.evaluate(() => window.pointage.ref.workers.find((w) => w.name === "Créé au calendrier").id);
+check("création depuis le calendrier : fiche ouverte", (await text("#worker-sheet .modal-head h2")) === "Créé au calendrier" && (await page.$("#new-worker-dialog")) === null);
+await page.keyboard.type("30"); await page.keyboard.press("Tab"); await settle();
+await page.click("#ws-close"); await sleep(200);
+check("création depuis le calendrier : ligne ajoutée sur le lieu", (await page.$(`#c-${ids.usine}-${w6}-7`)) !== null && (await page.evaluate((k) => window.pointage.ctx.rates.get(k).weekday, `${w6}|${typeCh}`)) === 30);
+check("création depuis le calendrier : curseur dans sa ligne", (await page.evaluate(() => document.activeElement.id)) === `c-${ids.usine}-${w6}-7`, await page.evaluate(() => document.activeElement.id));
+// et un lieu, par le bouton
+await page.click("#new-site-btn"); await page.waitForSelector("#new-site-dialog");
+await page.type("#ns-name", "Chantier créé"); await page.click("#ns-submit"); await settle(); await sleep(150);
+const s4 = await page.evaluate(() => window.pointage.ref.sites.find((x) => x.name === "Chantier créé").id);
+check("nouveau lieu visible dans le calendrier", (await page.$("#add-" + s4)) !== null);
+await shot("05d-calendrier-apres-creations");
+// vue par ouvrier : le nom du groupe ouvre aussi la fiche
+await page.click("#group-worker"); await page.waitForSelector("#cal");
+await page.click(`#cal tr.group button.name-link[data-worker="${w1.id}"]`); await page.waitForSelector("#worker-sheet");
+check("fiche depuis la vue par ouvrier", (await page.$eval(`#ws-r-${typeCh}-weekday`, (el) => el.value)) === "45");
+await page.click("#ws-close"); await sleep(100); await page.click("#group-site"); await page.waitForSelector("#cal");
+// la matrice des tarifs reste là pour la saisie en masse
+await page.click("#tab-parametres"); await page.click("#set-tarifs"); await page.waitForSelector("#rates-table");
+check("matrice à jour", (await page.$eval(`#r-${w5.id}-${typeCh}-weekday`, (el) => el.value)) === "40");
+await shot("05b-parametres-tarifs"); await noLeak("tarifs");
+await page.click("#fill-rates"); await page.waitForSelector("#confirm-ok"); await page.click("#confirm-ok"); await settle(); await sleep(200);
+const r5 = await page.evaluate((k) => window.pointage.ctx.rates.get(k), `${w5.id}|${typeCh}`);
+check("recopie semaine", r5.saturday === 40 && r5.sunday === 40 && r5.holiday === 40, JSON.stringify(r5));
+
+// Paramètres > Lieux : liste cliquable, la création ouvre la fiche du lieu
+await page.click("#set-lieux"); await page.waitForSelector("#new-site");
+await page.type("#new-s-name", "Atelier test"); await page.click("#new-s-submit"); await page.waitForSelector("#site-sheet");
+check("paramètres : fiche du lieu ouverte à la création", (await text("#site-sheet .modal-head h2")) === "Atelier test");
+await noLeak("fiche lieu neuve");
+await page.click("#ss-close"); await sleep(100);
+await page.click(`#sites-table tr[data-id="${ids.beta}"]`); await page.waitForSelector("#site-sheet");
+check("paramètres : clic sur un lieu", (await text("#site-sheet .modal-head h2")) === "Chantier Beta (exemple)");
+await page.click("#ss-close"); await sleep(100);
+await shot("05e-parametres-lieux");
+
+// --- 5. Frais : remboursement à l'ouvrier 5
+await page.click("#tab-frais"); await page.waitForSelector("#exp-form");
+await page.select("#exp-worker", w5.id); await page.type("#exp-category", "Parking"); await page.type("#exp-description", "Ticket"); await page.type("#exp-amount", "18,50");
+check("case remboursement cochée d'office", await page.$eval("#exp-reimburse", (el) => el.checked && !el.disabled));
+await page.click("#exp-submit"); await settle();
+const s5b = await page.evaluate((id) => window.pointage.summary.workers.get(id).total, w5.id);
+check("remboursement compté", s5b === 271, String(s5b));
+await shot("06-frais"); await noLeak("frais");
+
+// --- 6. Relevés
+await page.click("#tab-releves"); await page.waitForSelector("#st-workers");
+const due = await text("#st-due");
+check("relevé total", due === eur(expectDue + 271), due);
+await shot("07-releves"); await noLeak("relevés");
+await page.click(`#st-workers tr[data-id="${w1.id}"]`); await page.waitForSelector("#statement");
+check("détail ouvrier 1", (await text("#st-worker-total")) === eur(4059.4), await text("#st-worker-total"));
+check("mention tarif du lieu", (await page.$eval("#statement", (el) => el.textContent)).includes("tarif du lieu"));
+await shot("08-releve-ouvrier"); await noLeak("relevé ouvrier");
+await page.click("#st-back"); await page.click("#st-lieux"); await page.waitForSelector("#st-sites");
+const siteTotal = await page.evaluate(() => { const a = window.pointage; let t = 0; for (const s of a.summary.sites.values()) t += s.total; return Math.round(t * 100) / 100; });
+// coût des lieux = main-d'œuvre + frais liés à un lieu (62,40 + 250) ; le parking n'est lié à aucun lieu
+const labourAll = await page.evaluate(() => window.pointage.summary.totals.labour);
+check("coût des lieux", Math.abs(siteTotal - (labourAll + 312.4)) < 0.005, `${siteTotal} vs ${labourAll + 312.4}`);
+await shot("09-releves-lieux"); await noLeak("relevés lieux");
+
+// --- 7. Jour férié : le 25/12 passe au tarif férié
+await page.click("#tab-calendrier"); await page.waitForSelector("#cal");
+const c25 = `#c-${ids.alpha}-${ids.w1}-25`;
+await page.click(c25); await page.keyboard.type("4"); await page.keyboard.press("Tab"); await settle();
+const line25 = await page.evaluate((id) => window.pointage.summary.workers.get(id).lines.find((l) => l.date === "2026-12-25"), w1.id);
+check("tarif férié", line25 && line25.type === "holiday" && line25.rate === 75 && line25.amount === 300, JSON.stringify(line25));
+// dimanche 13/12
+const c13 = `#c-${ids.alpha}-${ids.w1}-13`;
+await page.click(c13); await page.keyboard.type("2,5"); await page.keyboard.press("Tab"); await settle();
+const line13 = await page.evaluate((id) => window.pointage.summary.workers.get(id).lines.find((l) => l.date === "2026-12-13"), w1.id);
+check("tarif dimanche", line13 && line13.type === "sunday" && line13.rate === 75 && line13.amount === 187.5, JSON.stringify(line13));
+
+// --- 8. Changement de mois et rechargement : données conservées
+await page.click("#month-next"); await sleep(150);
+check("janvier vide", (await text("#month-label")) === "Janvier 2027" && (await page.evaluate(() => window.pointage.entries.length)) === 0);
+await page.click("#copy-rows"); await sleep(200);
+check("lignes reprises", (await page.$$eval("#cal tr.row", (l) => l.length)) >= 6, String(await page.$$eval("#cal tr.row", (l) => l.length)));
+await shot("10-janvier-lignes-reprises");
+await page.reload({ waitUntil: "networkidle2" }); await page.waitForSelector("#cal, .empty");
+await page.evaluate(() => window.pointage.setMonth(2026, 12)); await page.waitForSelector("#cal");
+check("données conservées après rechargement", (await page.evaluate(() => window.pointage.entries.length)) > 30);
+
+// --- 9. Injection HTML dans un nom : affiché tel quel, jamais interprété
+await page.evaluate(async () => { const a = window.pointage; await a.saveRef("workers", { id: "x-test", name: '<img src=x onerror="window.__xss=1">', role: null, fixedDay: 0, fixedMonth: 0, active: true }); a.render(); });
+await page.click("#tab-parametres"); await page.click("#set-ouvriers"); await sleep(100);
+await page.click('#workers-table tr[data-id="x-test"]'); await page.waitForSelector("#worker-sheet");
+check("pas d'injection", !(await page.evaluate(() => window.__xss)) && (await page.$$("img")).length === 0);
+await page.click("#ws-close"); await sleep(100);
+
+// --- 9 bis. Russe : tout l'écran change de langue, sans reste de français
+const leftovers = () => page.evaluate(() => {
+  const a = window.pointage, data = new Set();
+  for (const w of a.ref.workers) { data.add(w.name); if (w.role) data.add(w.role); }
+  for (const x of a.ref.sites) { data.add(x.name); if (x.client) data.add(x.client); }
+  for (const e of a.entries) if (e.note) data.add(e.note);
+  for (const x of a.expenses) if (x.description) data.add(x.description);
+  const names = [...data].filter(Boolean).sort((x, y) => y.length - x.length);
+  const strip = (t) => { let o = t; for (const d of names) o = o.split(d).join(" "); return o.replace(/CSV|JSON|Excel|Supabase|Authentication|Users|Ctrl\+C|Enter|7h30|Français|supabase\/schema\.sql|js\/config\.js|publishable/g, " "); };
+  const bad = new Set();
+  const test = (t) => { if (t && /[A-Za-zÀ-ÿ]{3,}/.test(strip(t))) bad.add(t.trim().slice(0, 80)); };
+  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) if (!n.parentElement.closest("script, style, noscript, #toast")) test(n.textContent);
+  for (const el of document.body.querySelectorAll("[title], [aria-label], [placeholder]")) for (const k of ["title", "aria-label", "placeholder"]) test(el.getAttribute(k));
+  return [...bad];
+});
+const ru = async (where) => { const bad = await leftovers(); check("russe complet : " + where, bad.length === 0, JSON.stringify(bad.slice(0, 15))); };
+await page.click("#tab-calendrier"); await page.waitForSelector("#cal");
+await page.click("#lang-toggle"); await page.waitForSelector("#cal");
+check("russe : mois, unité et langue de la page", (await text("#month-label")) === "Декабрь 2026" && (await text("#kpi-hours")).endsWith(" ч") && (await page.evaluate(() => document.documentElement.lang)) === "ru", await text("#month-label"));
+await ru("calendrier"); await shot("16-russe-calendrier");
+await page.click("#group-worker"); await page.waitForSelector("#cal"); await ru("calendrier par ouvrier"); await page.click("#group-site"); await page.waitForSelector("#cal");
+await page.click(`#cal button.name-link[data-worker="${w1.id}"]`); await page.waitForSelector("#worker-sheet"); await ru("fiche ouvrier"); await shot("17-russe-fiche");
+check("russe : accord du nombre", (await text("#ws-month")).includes("ч · оплата труда"), await text("#ws-month"));
+await page.click("#ws-close"); await sleep(100);
+await page.click(`#cal tr.group button.name-link[data-site="${ids.beta}"]`); await page.waitForSelector("#site-sheet"); await ru("fiche lieu"); await page.click("#ss-close"); await sleep(100);
+await page.click("#new-worker-btn"); await page.waitForSelector("#new-worker-dialog"); await ru("nouvel ouvrier"); await page.keyboard.press("Escape"); await sleep(50);
+await page.click("#new-site-btn"); await page.waitForSelector("#new-site-dialog"); await ru("nouveau chantier"); await page.keyboard.press("Escape"); await sleep(50);
+await page.click("#tab-jour"); await page.waitForSelector("#day-add"); await ru("jour");
+await page.click("#add-team"); await page.waitForSelector("#team-ok"); await ru("équipe"); await page.keyboard.press("Escape"); await sleep(50);
+await page.click("#tab-frais"); await page.waitForSelector("#exp-form"); await ru("frais");
+await page.click("#tab-releves"); await sleep(100); await page.click("#st-ouvriers"); await page.waitForSelector("#st-workers"); await ru("relevés");
+await page.click(`#st-workers tr[data-id="${w1.id}"]`); await page.waitForSelector("#statement"); await ru("relevé ouvrier"); await shot("18-russe-releve");
+check("russe : jours accordés", /11 рабочих дней|12 рабочих дней|13 рабочих дней/.test(await text("#statement")), (await text("#statement")).slice(0, 200));
+await page.click("#st-back"); await page.click("#st-lieux"); await page.waitForSelector("#st-sites"); await ru("relevés lieux");
+await page.click(`#st-sites tr[data-id="${ids.alpha}"]`); await sleep(100); await ru("coûts d'un lieu"); await page.click("#st-back");
+await page.click("#tab-parametres");
+for (const tab of ["ouvriers", "lieux", "tarifs", "feries", "donnees"]) { await page.click("#set-" + tab); await sleep(80); await ru("paramètres " + tab); }
+await page.click("#set-tarifs"); await sleep(50); await page.click("#fill-rates"); await sleep(100);
+if (await page.$("#confirm-ok")) { await ru("confirmation"); await page.keyboard.press("Escape"); await sleep(50); }
+await page.click("#lang-toggle"); await sleep(100);
+check("retour au français", (await text("#month-label")) === "Décembre 2026" && (await text("#tab-parametres")) === "Paramètres");
+
+// --- 10. Thème sombre et mobile
+await page.click("#theme-toggle"); await page.click("#tab-calendrier"); await page.waitForSelector("#cal"); await shot("11-calendrier-sombre");
+await page.setViewport({ width: 400, height: 800 }); await sleep(100); await shot("12-mobile-calendrier");
+const overflow = await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth + 1);
+check("pas de défilement horizontal de la page (mobile)", !overflow);
+await page.click("#tab-jour"); await sleep(100); await shot("13-mobile-jour");
+await page.click("#day-table button.name-link[data-worker]"); await page.waitForSelector("#worker-sheet"); await sleep(100); await shot("14-mobile-fiche");
+check("fiche sans débordement (mobile)", await page.$eval("#worker-sheet", (el) => el.getBoundingClientRect().right <= window.innerWidth + 1));
+await page.click("#ws-close"); await sleep(100);
+
+// --- 11. Mode en ligne, avec un faux client Supabase en mémoire : connexion, écrans, colonnes envoyées
+const FAKE = `window.supabase = { createClient(url, key) {
+  window.__created = { url, key };
+  let session = sessionStorage.getItem("fake-session");
+  const db = JSON.parse(sessionStorage.getItem("fake-db") || "null") || { place_types: [{ id: "t-ch", name: "Chantier" }, { id: "t-us", name: "Usine" }],
+    sites: [], workers: [], rates: [], site_rates: [], holidays: [{ day: "2026-12-25", label: "Noël" }], entries: [], expenses: [] };
+  const persist = () => sessionStorage.setItem("fake-db", JSON.stringify(db));
+  const from = (table) => {
+    const st = { op: "select", filters: [], orders: [], range: null };
+    const run = () => {
+      if (!session) return { data: null, error: { message: "JWT expired" } };
+      if (sessionStorage.getItem("fake-break")) return { data: null, error: { message: "permission denied for table " + table } };
+      if (!db[table]) return { data: null, error: { message: "relation does not exist: " + table } };
+      if (st.op === "select") {
+        let out = db[table].filter((r) => st.filters.every((f) => f(r)));
+        out.sort((a, b) => { for (const c of st.orders) { if (a[c] < b[c]) return -1; if (a[c] > b[c]) return 1; } return 0; });
+        if (st.range) out = out.slice(st.range[0], st.range[1] + 1);
+        return { data: out.map((r) => ({ ...r })), error: null };
+      }
+      if (st.op === "delete") { db[table] = db[table].filter((r) => !st.filters.every((f) => f(r))); persist(); return { data: null, error: null }; }
+      const i = db[table].findIndex((r) => st.keys.every((k) => r[k] === st.row[k]));
+      if (i >= 0) db[table][i] = { ...db[table][i], ...st.row }; else db[table].push({ ...st.row });
+      persist();
+      return { data: [{ ...(i >= 0 ? db[table][i] : st.row) }], error: null };
+    };
+    const b = { select: () => b, gte: (c, v) => (st.filters.push((r) => r[c] >= v), b), lte: (c, v) => (st.filters.push((r) => r[c] <= v), b),
+      order: (c) => (st.orders.push(c), b), range: (a, z) => ((st.range = [a, z]), b),
+      upsert: (row, o) => ((st.op = "upsert"), (st.row = row), (st.keys = o.onConflict.split(",")), b),
+      delete: () => ((st.op = "delete"), b), match: (o) => { for (const [c, v] of Object.entries(o)) st.filters.push((r) => r[c] === v); return b; },
+      then: (res, rej) => Promise.resolve().then(run).then(res, rej) };
+    return b;
+  };
+  return { from, rpc: async (name) => (session ? { data: !sessionStorage.getItem("fake-denied"), error: null } : { data: null, error: { message: "JWT expired" } }), auth: {
+    getSession: async () => ({ data: { session: session ? { user: { email: session } } : null } }),
+    signInWithPassword: async ({ email, password }) => {
+      if (password !== "essai-local-123") return { data: {}, error: { message: "Invalid login credentials" } };
+      session = email; sessionStorage.setItem("fake-session", email); return { data: { user: { email } }, error: null };
+    },
+    signOut: async () => { session = null; sessionStorage.removeItem("fake-session"); return { error: null }; } } };
+} };`;
+const ctx2 = await browser.createBrowserContext();
+const p2 = await ctx2.newPage();
+await p2.setViewport({ width: 1500, height: 950 });
+p2.on("pageerror", (e) => problems.push("pageerror (en ligne): " + e.message));
+p2.on("console", (m) => { if (m.type() === "error" && !/fonts\.g|ERR_|Failed to load resource/.test(m.text())) problems.push("console (en ligne): " + m.text()); });
+await p2.evaluateOnNewDocument(() => {
+  let kept = []; try { kept = JSON.parse(sessionStorage.getItem("__i18n") || "[]"); } catch (e) { /* ignoré */ }
+  window.__i18nCollect = new Set(kept);
+  addEventListener("pagehide", () => { try { sessionStorage.setItem("__i18n", JSON.stringify([...window.__i18nCollect])); } catch (e) { /* ignoré */ } });
+});
+await p2.setRequestInterception(true);
+p2.on("request", (req) => {
+  const u = req.url();
+  if (u.endsWith("/js/config.js")) return req.respond({ contentType: "text/javascript", body: 'window.POINTAGE_CONFIG = { supabaseUrl: "https://exemple.supabase.co", supabaseKey: "sb_publishable_essai" };' });
+  if (u.endsWith("/js/vendor/supabase.js")) return req.respond({ contentType: "text/javascript", body: FAKE });
+  req.continue();
+});
+const t2 = (sel) => p2.$eval(sel, (el) => el.textContent.replace(/[\u202f\u00a0]/g, " ").trim());
+const settle2 = async () => { await p2.evaluate(() => window.pointage.queue); await sleep(80); };
+await p2.goto(URL0, { waitUntil: "networkidle2" });
+await p2.waitForSelector("#login-email");
+check("en ligne : écran de connexion", (await p2.$("#demo-bar")) === null && (await p2.evaluate(() => window.__created.key)) === "sb_publishable_essai");
+await noLeak("connexion", p2);
+await p2.type("#login-email", "encodeur@exemple.be"); await p2.type("#login-password", "mauvais"); await p2.click("#login-submit");
+await p2.waitForFunction(() => !document.getElementById("login-error").hidden);
+check("en ligne : mauvais mot de passe refusé", (await t2("#login-error")) === "E-mail ou mot de passe incorrect.", await t2("#login-error"));
+await p2.$eval("#login-password", (el) => { el.value = ""; }); await p2.type("#login-password", "essai-local-123"); await p2.click("#login-submit");
+await p2.waitForSelector("#tab-calendrier");
+await p2.evaluate(() => window.pointage.setMonth(2026, 12)); await sleep(100);
+check("en ligne : pas de bandeau démo, compte affiché", (await p2.$("#demo-bar")) === null && (await t2(".account")).startsWith("encodeur@exemple.be"), await t2(".account"));
+check("en ligne : départ vide, sans exemple", (await p2.evaluate(() => window.pointage.ref.workers.length)) === 0 && (await p2.$("#go-settings")) !== null);
+await noLeak("calendrier vide en ligne", p2);
+await p2.click("#new-site-btn"); await p2.waitForSelector("#new-site-dialog");
+await p2.type("#ns-name", "Chantier essai"); await p2.click("#ns-submit"); await settle2(); await sleep(100);
+await p2.click("#new-worker-btn"); await p2.waitForSelector("#new-worker-dialog");
+await p2.type("#nw-name", "Ouvrier essai"); await p2.click("#nw-submit"); await p2.waitForSelector("#worker-sheet");
+await noLeak("fiche neuve en ligne", p2);
+await p2.keyboard.type("50"); await p2.keyboard.press("Tab"); await settle2();
+await p2.click("#ws-fm"); await p2.keyboard.type("100"); await p2.keyboard.press("Tab"); await settle2();
+await p2.click("#ws-close"); await sleep(150);
+const o = await p2.evaluate(() => { const a = window.pointage; return { w: a.ref.workers[0].id, s: a.ref.sites[0].id }; });
+await p2.waitForSelector("#add-" + o.s);
+await p2.select("#add-" + o.s, o.w); await p2.waitForSelector(`#c-${o.s}-${o.w}-7`);
+await p2.click(`#c-${o.s}-${o.w}-7`); await p2.keyboard.type("8"); await p2.keyboard.press("Tab"); await settle2();
+check("en ligne : 8 h × 50 + 100 de forfait = 500", (await t2("#kpi-due")) === eur(500), await t2("#kpi-due"));
+const sent = await p2.evaluate(() => JSON.parse(sessionStorage.getItem("fake-db")));
+const e1 = sent.entries[0] || {}, w1b = sent.workers[0] || {}, r1 = sent.rates[0] || {}, s1 = sent.sites[0] || {};
+check("en ligne : colonnes de la table entries", e1.work_date === "2026-12-07" && e1.worker_id === o.w && e1.site_id === o.s && e1.hours === 8 && !("date" in e1) && !("workerId" in e1), JSON.stringify(e1));
+check("en ligne : colonnes workers, rates, sites", w1b.fixed_month === 100 && w1b.fixed_day === 0 && w1b.active === true && r1.worker_id === o.w && r1.type_id === "t-ch" && r1.weekday === 50 && s1.type_id === "t-ch", JSON.stringify([w1b, r1, s1]));
+await p2.reload({ waitUntil: "networkidle2" }); await p2.waitForSelector("#tab-calendrier");
+await p2.evaluate(() => window.pointage.setMonth(2026, 12)); await p2.waitForSelector("#cal");
+check("en ligne : session et données gardées après rechargement", (await t2("#kpi-due")) === eur(500));
+await noLeak("calendrier en ligne", p2);
+await p2.screenshot({ path: new URL("shots/15-en-ligne.png", import.meta.url).pathname });
+await p2.click("#sign-out"); await p2.waitForSelector("#login-email");
+check("en ligne : déconnexion", (await p2.$("#tab-calendrier")) === null);
+// base sans droits (schema.sql pas exécuté) : message clair au lieu d'un écran figé, puis reprise
+await p2.evaluate(() => sessionStorage.setItem("fake-break", "1"));
+await p2.type("#login-email", "encodeur@exemple.be"); await p2.type("#login-password", "essai-local-123"); await p2.click("#login-submit");
+await p2.waitForSelector("#fatal");
+check("en ligne : base non prête expliquée", (await t2("#fatal-message")).includes("Relancez supabase/schema.sql"), await t2("#fatal-message"));
+await noLeak("écran d'erreur", p2);
+await p2.evaluate(() => sessionStorage.removeItem("fake-break"));
+await p2.click("#fatal-retry"); await p2.waitForSelector("#tab-calendrier");
+check("en ligne : reprise après correction", true);
+// compte connecté mais absent de la liste des comptes autorisés
+await p2.click("#sign-out"); await p2.waitForSelector("#login-email");
+await p2.evaluate(() => sessionStorage.setItem("fake-denied", "1"));
+await p2.type("#login-email", "inconnu@exemple.be"); await p2.type("#login-password", "essai-local-123"); await p2.click("#login-submit");
+await p2.waitForSelector("#fatal");
+check("en ligne : compte non autorisé arrêté", (await t2("#fatal-message")).includes("n'est pas autorisé") && (await p2.$("#fatal-signout")) !== null, await t2("#fatal-message"));
+const seen2 = await p2.evaluate(() => [...window.__i18nCollect]);
+await ctx2.close();
+
+const seen = new Set([...(await page.evaluate(() => [...window.__i18nCollect])), ...seen2]);
+if (process.env.COLLECT) (await import("node:fs")).writeFileSync(process.env.COLLECT, JSON.stringify([...seen].sort(), null, 0));
+check("aucune erreur JavaScript", problems.length === 0, problems.join(" | "));
+console.log(`\n${pass} vérifications réussies, ${fail} échec(s)`);
+await browser.close(); server.kill();
+process.exit(fail ? 1 : 0);
