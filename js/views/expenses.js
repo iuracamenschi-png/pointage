@@ -62,7 +62,7 @@ export function renderExpenses(app, root) {
     h("label", { class: "check inline", for: "exp-reimburse" }, refundBox, h("span", null, "À rembourser à l'ouvrier (il a avancé l'argent)")),
     h("button", { type: "submit", class: "btn primary", id: "exp-submit" }, editing ? "Enregistrer" : "Ajouter"),
     editing ? h("button", { type: "button", class: "btn", onclick: () => { ui.editing = null; app.render(); } }, "Annuler") : null),
-  h("p", { class: "muted hint" }, "Un frais lié à un lieu s'ajoute au coût de ce lieu. Un frais à rembourser s'ajoute à ce qui est dû à l'ouvrier.")));
+  h("p", { class: "muted hint" }, "Un frais lié à un lieu s'ajoute au coût de ce lieu. Un frais à rembourser s'ajoute à ce que vous payez à l'ouvrier et au total à facturer.")));
 
   // ---------------------------------------------------------------- liste
   if (!list.length) {

@@ -1,4 +1,4 @@
-// Relevés du mois : ce qui est dû à chaque ouvrier, et le coût de chaque lieu.
+// Relevés du mois : ce qui est à facturer pour chaque ouvrier, et le coût de chaque lieu.
 import { T, tr } from "../i18n.js";
 import { DAY_LABELS, DAY_TYPES } from "../calc.js";
 import { h, fmtEur, fmtNum, fmtDate, exportText, toCsv, framed } from "../ui.js";
@@ -27,13 +27,13 @@ export function renderStatements(app, root) {
     if (t.missing) root.append(h("p", { class: "alert warn" }, T`${t.missing} ligne${t.missing > 1 ? "s" : ""} sans tarif : les totaux ci-dessous sont incomplets tant que les tarifs ne sont pas renseignés.`));
     root.append(h("div", { class: "actions-bar no-print" },
       h("button", { type: "button", class: "btn", id: "st-export", onclick: () => exportText(`releve-ouvriers-${app.monthKey()}.csv`, toCsv([
-        ["Ouvrier", "Heures semaine", "Heures samedi", "Heures dimanche", "Heures férié", "Total heures", "Jours travaillés", "Main-d'œuvre", "Frais fixes", "À rembourser", "Total dû"],
+        ["Ouvrier", "Heures semaine", "Heures samedi", "Heures dimanche", "Heures férié", "Total heures", "Jours travaillés", "Main-d'œuvre", "Frais fixes", "À rembourser", "Total à facturer"],
         ...ids.map((id) => { const w = sum.workers.get(id); return [app.workerName(id), w.hours.weekday, w.hours.saturday, w.hours.sunday, w.hours.holiday, w.hoursTotal, w.days.size, w.labour, w.fixed, w.refund, w.total]; }),
         ["Total", t.hours.weekday, t.hours.saturday, t.hours.sunday, t.hours.holiday, t.hoursTotal, "", t.labour, t.fixed, t.refund, t.due]])) }, "Exporter en CSV")));
     root.append(h("div", { class: "table-scroll" }, h("table", { class: "list clickable", id: "st-workers" },
       h("thead", null, h("tr", null, h("th", null, "Ouvrier"), DAY_TYPES.map((d) => h("th", { class: "num" }, DAY_LABELS[d])),
         h("th", { class: "num" }, "Total h"), h("th", { class: "num" }, "Main-d'œuvre"), h("th", { class: "num" }, "Frais fixes"),
-        h("th", { class: "num" }, "À rembourser"), h("th", { class: "num" }, "Total dû"))),
+        h("th", { class: "num" }, "À rembourser"), h("th", { class: "num" }, "Total à facturer"))),
       h("tbody", null, ids.map((id) => {
         const w = sum.workers.get(id);
         return h("tr", { tabindex: "0", dataset: { id }, onclick: () => { ui.workerId = id; app.render(); },
@@ -64,7 +64,7 @@ export function renderStatements(app, root) {
         [], ["Main-d'œuvre", "", "", "", w.hoursTotal, "", w.labour], ["Frais fixes", "", "", "", "", "", w.fixed],
         ...(w.commission ? [[`dont commission ${fmtNum(w.commissionPct)} %`, "", "", "", "", "", w.commission]] : []),
         ...w.refunds.map((x) => ["Remboursement " + fmtDate(x.date), "", x.siteId ? app.siteName(x.siteId) : "", x.category || "", "", "", Number(x.amount)]),
-        ["Total dû", "", "", "", "", "", w.total]])) }, "Exporter en CSV")));
+        ["Total à facturer", "", "", "", "", "", w.total]])) }, "Exporter en CSV")));
 
     root.append(h("section", { class: "statement", id: "statement" },
       h("header", { class: "statement-head" }, h("h2", null, app.workerName(id)), h("p", { class: "muted" }, [def.role, tr("Relevé de " + app.monthLabel())].filter(Boolean).join(" · "))),
@@ -74,7 +74,7 @@ export function renderStatements(app, root) {
         h("div", { class: "kpi" }, h("span", { class: "kpi-label" }, "Main-d'œuvre"), h("span", { class: "kpi-value" }, fmtEur(w.labour))),
         h("div", { class: "kpi" }, h("span", { class: "kpi-label" }, "Frais fixes"), h("span", { class: "kpi-value" }, fmtEur(w.fixed))),
         h("div", { class: "kpi" }, h("span", { class: "kpi-label" }, "À rembourser"), h("span", { class: "kpi-value" }, fmtEur(w.refund))),
-        h("div", { class: "kpi strong" }, h("span", { class: "kpi-label" }, "Total dû"), h("span", { class: "kpi-value", id: "st-worker-total" }, fmtEur(w.total)))),
+        h("div", { class: "kpi strong" }, h("span", { class: "kpi-label" }, "Total à facturer"), h("span", { class: "kpi-value", id: "st-worker-total" }, fmtEur(w.total)))),
       w.missing ? h("p", { class: "alert warn" }, T`${w.missing} ligne${w.missing > 1 ? "s" : ""} sans tarif : montant compté à 0 €.`) : null,
 
       h("h3", null, "Heures"),
@@ -112,7 +112,7 @@ export function renderStatements(app, root) {
         h("tfoot", null, h("tr", { class: "total" }, h("th", { colspan: "4", scope: "row" }, "À rembourser"), h("td", { class: "num" }, fmtEur(w.refund)))))
         : h("p", { class: "muted" }, "Aucun frais à rembourser ce mois."),
 
-      h("p", { class: "grand" }, h("span", null, "Total dû pour " + app.monthLabel()), h("strong", null, fmtEur(w.total)))));
+      h("p", { class: "grand" }, h("span", null, "Total à facturer pour " + app.monthLabel()), h("strong", null, fmtEur(w.total)))));
   }
   function siteType(siteId) { const s = app.ctx.sites.get(siteId); return s ? app.typeName(s.typeId) : ""; }
 

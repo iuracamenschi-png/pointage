@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { belgianHolidays, dayType, makeContext, money, percentOf, rateFor, summarize, daysInMonth } from "../js/calc.js";
+import { belgianHolidays, dayType, makeContext, money, payFor, percentOf, rateFor, summarize, daysInMonth } from "../js/calc.js";
 
 const ref = {
   types: [{ id: "T-ch", name: "Chantier" }, { id: "T-us", name: "Usine" }],
@@ -93,6 +93,50 @@ assert.equal(r.totals.siteCost, 322.3);
 assert.equal(r.totals.missing, 2);
 assert.equal(r.totals.commission, 0);
 assert.equal(w1.commission, 0);
+// sans aucun tarif payé : le total à facturer ne change pas, la paie se limite aux remboursements et tout est signalé
+assert.equal(w1.pay, 0);
+assert.equal(w1.payMissing, 6);
+assert.equal(w1.payTotal, 52.3);
+assert.equal(w1.margin, 1743.3 - 52.3);
+assert.equal(r.totals.payMissing, 8);
+
+// Tarif payé à l'ouvrier : par type de lieu et type de jour, sans tarif propre à un lieu
+const refP = { ...ref, payRates: [
+  { workerId: "W-1", typeId: "T-ch", weekday: 30, saturday: 40, sunday: 50, holiday: 55 },
+  { workerId: "W-1", typeId: "T-us", weekday: 25, saturday: null, sunday: null, holiday: null },
+  { workerId: "W-2", typeId: "T-ch", weekday: 27.5, saturday: 35, sunday: 45, holiday: 45 }] };
+const ctxP = makeContext(refP);
+assert.deepEqual(payFor(ctxP, "W-1", "S-a", "weekday"), { rate: 30, source: "type" });
+assert.deepEqual(payFor(ctxP, "W-1", "S-b", "weekday"), { rate: 30, source: "type" }, "le tarif facturé propre à S-b (48) ne joue pas sur la paie");
+assert.deepEqual(payFor(ctxP, "W-1", "S-u", "weekday"), { rate: 25, source: "type" });
+assert.deepEqual(payFor(ctxP, "W-1", "S-u", "sunday"), { rate: 0, source: "none" });
+assert.deepEqual(payFor(ctxP, "W-3", "S-a", "weekday"), { rate: 0, source: "none" });
+const rp = summarize(ctxP, entries, expenses);
+const p1 = rp.workers.get("W-1");
+// chantier semaine 4 + 8 = 12 h × 30 = 360 ; usine semaine 4 × 25 = 100 ; samedi 5 × 40 = 200 ; férié 6 × 55 = 330 ; dimanche usine : manquant
+assert.equal(p1.pay, 990);
+assert.equal(p1.payMissing, 1);
+assert.equal(p1.payTotal, 990 + 52.3, "salaire + frais à rembourser");
+assert.equal(p1.labour, 1616, "ce qui est facturé ne change pas");
+assert.equal(p1.total, 1743.3);
+assert.equal(p1.margin, 1743.3 - 1042.3);
+assert.equal(p1.byType.get("T-ch").pay, 890);
+assert.equal(p1.byType.get("T-us").pay, 100);
+assert.equal(p1.lines.find((l) => l.date === "2026-12-25").payRate, 55);
+assert.equal(p1.lines.find((l) => l.date === "2026-12-25").rate, 100, "facturé au tarif du lieu, payé au tarif du type");
+const p2 = rp.workers.get("W-2");
+assert.equal(p2.pay, 254.38, "9,25 h × 27,50 = 254,375");
+assert.equal(p2.payTotal, 254.38, "un frais non remboursable n'est pas payé à l'ouvrier");
+assert.equal(p2.margin, 635.63 - 254.38);
+assert.equal(rp.workers.get("W-3").payMissing, 1);
+assert.equal(rp.sites.get("S-a").pay, 4 * 30 + 5 * 40 + 254.38);
+assert.equal(rp.sites.get("S-a").margin, 965.63 - 574.38);
+assert.equal(rp.sites.get("S-a").byWorker.get("W-1").pay, 320);
+assert.equal(rp.totals.pay, 1244.38);
+assert.equal(rp.totals.payTotal, 1296.68);
+assert.equal(rp.totals.payMissing, 2);
+assert.equal(rp.totals.due, r.totals.due);
+assert.equal(rp.totals.margin, Math.round((r.totals.due - 1296.68) * 100) / 100);
 
 // Commission en % : sur le total à facturer avant commission, ou sur la seule main-d'œuvre
 const ctxC = makeContext({ ...ref, workers: [

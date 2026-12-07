@@ -95,10 +95,13 @@ export function renderCalendar(app, root) {
   const kpi = {};
   const tile = (key, label, strong) => h("div", { class: "kpi" + (strong ? " strong" : "") },
     h("span", { class: "kpi-label" }, label), kpi[key] = h("span", { class: "kpi-value", id: "kpi-" + key }, ""),
-    key === "hours" ? (kpi.split = h("span", { class: "kpi-sub", id: "kpi-split" }, "")) : null);
+    key === "hours" ? (kpi.split = h("span", { class: "kpi-sub", id: "kpi-split" }, "")) : null,
+    key === "pay" ? (kpi.paySub = h("span", { class: "kpi-sub", id: "kpi-pay-sub" }, "")) : null);
   const kpis = h("section", { class: "kpis", "aria-label": "Totaux du mois" },
     tile("hours", "Heures du mois"), tile("labour", "Main-d'œuvre"), tile("fixed", "Frais fixes"),
-    tile("refund", "Frais à rembourser"), tile("due", "Total dû aux ouvriers", true));
+    tile("refund", "Frais à rembourser"), tile("due", "Total à facturer", true),
+    tile("pay", "À payer aux ouvriers"), tile("margin", "Marge"));
+  const payAlert = h("p", { class: "alert warn", id: "pay-alert", hidden: true });
   const missingAlert = h("p", { class: "alert warn", id: "missing-alert", hidden: true });
 
   const seg = (value, label) => h("button", { type: "button", class: "seg" + (ui.groupBy === value ? " active" : ""), id: "group-" + value,
@@ -112,7 +115,7 @@ export function renderCalendar(app, root) {
     h("div", { class: "segmented", role: "group", "aria-label": "Regrouper" }, seg("site", "Par lieu"), seg("worker", "Par ouvrier")),
     filter);
 
-  root.append(toolbar, kpis, missingAlert);
+  root.append(toolbar, kpis, missingAlert, payAlert);
 
   // ---------------------------------------------------------------- tableau
   const headRow = h("tr", null, h("th", { class: "name", scope: "col" }, bySite ? "Lieu / ouvrier" : "Ouvrier / lieu"),
@@ -403,6 +406,16 @@ export function renderCalendar(app, root) {
     kpi.fixed.textContent = fmtEur(t.fixed);
     kpi.refund.textContent = fmtEur(t.refund);
     kpi.due.textContent = fmtEur(t.due);
+    kpi.pay.textContent = fmtEur(t.payTotal);
+    kpi.margin.textContent = fmtEur(t.margin);
+    kpi.paySub.textContent = t.payMissing ? T`${t.payMissing} ligne${t.payMissing > 1 ? "s" : ""} sans tarif payé` : "";
+    // Signalé ici seulement quand des tarifs payés existent déjà : sinon, c'est l'écran Paie qui l'explique.
+    payAlert.hidden = !(t.payMissing && app.ref.payRates.length);
+    if (!payAlert.hidden) {
+      payAlert.replaceChildren(
+        T`${t.payMissing} ligne${t.payMissing > 1 ? "s" : ""} sans tarif payé : ${t.payMissing > 1 ? "leur" : "son"} salaire est compté à 0 €. `,
+        h("button", { type: "button", class: "link", onclick: () => app.go("paie") }, "Voir la paie"));
+    }
     missingAlert.hidden = !t.missing;
     if (t.missing) {
       missingAlert.replaceChildren(

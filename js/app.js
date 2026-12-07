@@ -6,6 +6,7 @@ import { T, tr, LANGS, getLang, setLang, initLang } from "./i18n.js";
 import { renderCalendar } from "./views/calendar.js";
 import { renderDay } from "./views/day.js";
 import { renderStatements } from "./views/statements.js";
+import { renderPay } from "./views/pay.js";
 import { renderExpenses } from "./views/expenses.js";
 import { renderSettings } from "./views/settings.js";
 
@@ -14,6 +15,7 @@ const VIEWS = [
   { id: "jour", label: "Jour", render: renderDay },
   { id: "frais", label: "Frais", render: renderExpenses },
   { id: "releves", label: "Relevés", render: renderStatements },
+  { id: "paie", label: "Paie", render: renderPay },
   { id: "parametres", label: "Paramètres", render: renderSettings },
 ];
 

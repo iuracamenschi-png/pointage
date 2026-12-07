@@ -50,12 +50,13 @@ export function makeContext(ref) {
     types: new Map(ref.types.map((t) => [t.id, t])),
     rates: new Map(ref.rates.map((r) => [r.workerId + "|" + r.typeId, r])),
     siteRates: new Map(ref.siteRates.map((r) => [r.workerId + "|" + r.siteId, r])),
+    payRates: new Map((ref.payRates || []).map((r) => [r.workerId + "|" + r.typeId, r])),
     holidays: new Set(ref.holidays.map((h) => h.day)),
   };
 }
 
 /**
- * Tarif horaire d'un ouvrier sur un lieu pour un type de jour.
+ * Tarif horaire FACTURÉ AU CLIENT pour un ouvrier sur un lieu et un type de jour.
   * 1) tarif propre « cet ouvrier sur ce lieu » s'il est rempli,
  * 2) sinon tarif de l'ouvrier pour le type de lieu (chantier, usine…),
  * 3) sinon 0 : tarif manquant.
@@ -75,16 +76,36 @@ export function priceEntry(ctx, entry) {
   return { type, rate, source, amount: money(entry.hours, rate) };
 }
 
+/**
+ * Tarif horaire PAYÉ À L'OUVRIER (son salaire) : son tarif payé pour le type du lieu
+ * (chantier, usine…) et le type de jour. Pas de tarif propre à un lieu. Vide = 0, signalé.
+ */
+export function payFor(ctx, workerId, siteId, type) {
+  const site = ctx.sites.get(siteId);
+  const base = site ? ctx.payRates.get(workerId + "|" + site.typeId) : null;
+  if (base && num(base[type]) > 0) return { rate: num(base[type]), source: "type" };
+  return { rate: 0, source: "none" };
+}
+
+export function payEntry(ctx, entry) {
+  const type = dayType(entry.date, ctx.holidays);
+  const { rate, source } = payFor(ctx, entry.workerId, entry.siteId, type);
+  return { type, rate, source, amount: money(entry.hours, rate) };
+}
+
 const emptyHours = () => ({ weekday: 0, saturday: 0, sunday: 0, holiday: 0 });
 
 /**
- * Synthèse d'une période (en pratique un mois).
+ * Synthèse d'une période (en pratique un mois). Deux côtés :
+ * - À FACTURER (labour, fixed, refund, total) : heures × tarif facturé + frais fixes + frais à rembourser ;
+ * - À PAYER à l'ouvrier (pay, payTotal) : heures × tarif payé + frais à rembourser ;
+ * - margin = total à facturer − total à payer.
  * Frais fixes d'un ouvrier : forfait par jour travaillé × nombre de jours avec des heures,
  * plus forfait mensuel s'il a travaillé au moins un jour dans la période,
  * plus commission : un pourcentage du montant qu'il facture avant commission
  * (main-d'œuvre + forfaits + frais à rembourser), de la seule main-d'œuvre, ou d'un montant
  * indiqué à la main pour le mois (« bases » : une ligne par ouvrier et par mois), selon sa fiche.
- * Un frais « à rembourser » s'ajoute à ce qui est dû à l'ouvrier ; tout frais lié à un lieu
+ * Un frais « à rembourser » s'ajoute au total à facturer et à ce qui est payé à l'ouvrier ; tout frais lié à un lieu
  * s'ajoute au coût de ce lieu.
  */
 export function summarize(ctx, entries, expenses, bases = []) {
@@ -94,20 +115,21 @@ export function summarize(ctx, entries, expenses, bases = []) {
     if (!workers.has(id)) {
       workers.set(id, { hours: emptyHours(), hoursTotal: 0, labour: 0, byType: new Map(), bySite: new Map(),
         days: new Set(), missing: 0, lines: [], fixedDay: 0, fixedMonth: 0, commissionPct: 0, commissionBase: "total", commissionOn: 0, commission: 0, commissionMissing: false,
-        fixed: 0, refunds: [], refund: 0, total: 0 });
+        fixed: 0, refunds: [], refund: 0, total: 0, pay: 0, payMissing: 0, payTotal: 0, margin: 0 });
     }
     return workers.get(id);
   };
   const S = (id) => {
     if (!sites.has(id)) {
-      sites.set(id, { hours: emptyHours(), hoursTotal: 0, labour: 0, byWorker: new Map(), costs: [], cost: 0, total: 0 });
+      sites.set(id, { hours: emptyHours(), hoursTotal: 0, labour: 0, pay: 0, margin: 0, byWorker: new Map(), costs: [], cost: 0, total: 0 });
     }
     return sites.get(id);
   };
-  const bump = (map, key, hours, amount) => {
-    const cur = map.get(key) || { hours: 0, amount: 0 };
+  const bump = (map, key, hours, amount, pay) => {
+    const cur = map.get(key) || { hours: 0, amount: 0, pay: 0 };
     cur.hours = add(cur.hours, hours);
     cur.amount = add(cur.amount, amount);
+    cur.pay = add(cur.pay, pay);
     map.set(key, cur);
   };
 
@@ -115,6 +137,8 @@ export function summarize(ctx, entries, expenses, bases = []) {
     const hours = num(e.hours);
     if (hours <= 0) continue;
     const p = priceEntry(ctx, e);
+    const q = payFor(ctx, e.workerId, e.siteId, p.type);
+    const paid = money(hours, q.rate);
     const site = ctx.sites.get(e.siteId);
     const w = W(e.workerId);
     w.hours[p.type] = add(w.hours[p.type], hours);
@@ -122,14 +146,18 @@ export function summarize(ctx, entries, expenses, bases = []) {
     w.labour = add(w.labour, p.amount);
     w.days.add(e.date);
     if (p.source === "none") w.missing += 1;
-    bump(w.byType, site ? site.typeId : "?", hours, p.amount);
-    bump(w.bySite, e.siteId, hours, p.amount);
-    w.lines.push({ date: e.date, siteId: e.siteId, hours, type: p.type, rate: p.rate, source: p.source, amount: p.amount });
+    w.pay = add(w.pay, paid);
+    if (q.source === "none") w.payMissing += 1;
+    bump(w.byType, site ? site.typeId : "?", hours, p.amount, paid);
+    bump(w.bySite, e.siteId, hours, p.amount, paid);
+    w.lines.push({ date: e.date, siteId: e.siteId, hours, type: p.type, rate: p.rate, source: p.source, amount: p.amount,
+      payRate: q.rate, paySource: q.source, payAmount: paid });
     const s = S(e.siteId);
     s.hours[p.type] = add(s.hours[p.type], hours);
     s.hoursTotal = add(s.hoursTotal, hours);
     s.labour = add(s.labour, p.amount);
-    bump(s.byWorker, e.workerId, hours, p.amount);
+    s.pay = add(s.pay, paid);
+    bump(s.byWorker, e.workerId, hours, p.amount, paid);
   }
 
   for (const x of expenses) {
@@ -154,7 +182,8 @@ export function summarize(ctx, entries, expenses, bases = []) {
     if (def && def.commissionBase === "custom" && num(def.commissionPct) > 0 && amount > 0) W(id);
   }
 
-  const totals = { hours: emptyHours(), hoursTotal: 0, labour: 0, fixed: 0, commission: 0, commissionMissing: 0, refund: 0, due: 0, siteCost: 0, missing: 0 };
+  const totals = { hours: emptyHours(), hoursTotal: 0, labour: 0, fixed: 0, commission: 0, commissionMissing: 0, refund: 0, due: 0, siteCost: 0, missing: 0,
+    pay: 0, payTotal: 0, payMissing: 0, margin: 0 };
   for (const [id, w] of workers) {
     const def = ctx.workers.get(id) || {};
     const n = w.days.size;
@@ -170,6 +199,8 @@ export function summarize(ctx, entries, expenses, bases = []) {
     w.commission = w.commissionPct > 0 ? percentOf(w.commissionOn, w.commissionPct) : 0;
     w.fixed = add(flat, w.commission);
     w.total = add(add(w.labour, w.fixed), w.refund);
+    w.payTotal = add(w.pay, w.refund);
+    w.margin = add(w.total, -w.payTotal);
     w.lines.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
     for (const t of DAY_TYPES) totals.hours[t] = add(totals.hours[t], w.hours[t]);
     totals.hoursTotal = add(totals.hoursTotal, w.hoursTotal);
@@ -179,8 +210,13 @@ export function summarize(ctx, entries, expenses, bases = []) {
     totals.refund = add(totals.refund, w.refund);
     totals.due = add(totals.due, w.total);
     totals.missing += w.missing;
+    totals.pay = add(totals.pay, w.pay);
+    totals.payTotal = add(totals.payTotal, w.payTotal);
+    totals.payMissing += w.payMissing;
   }
+  totals.margin = add(totals.due, -totals.payTotal);
   for (const s of sites.values()) {
+    s.margin = add(s.labour, -s.pay);   // marge sur la main-d'œuvre du lieu : facturé − payé
     s.total = add(s.labour, s.cost);
     totals.siteCost = add(totals.siteCost, s.cost);
   }

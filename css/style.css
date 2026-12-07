@@ -234,6 +234,8 @@ input.note { width: 100%; min-width: 160px; }
 .sheet-month { background: var(--surface-2); border-radius: var(--radius); padding: 9px 12px; font-size: 13px; font-variant-numeric: tabular-nums; }
 .sheet-section { display: flex; flex-direction: column; gap: 8px; }
 .sheet-section h3 { margin: 0; }
+/* Ce que l'on paie à l'ouvrier : repère de couleur pour ne pas le confondre avec ce qui est facturé. */
+#ws-pay-section { border-left: 3px solid var(--brand); padding-left: 12px; }
 .sheet-section .form-row { align-items: center; }
 .sheet-section .field { align-self: flex-end; }
 .sheet-scroll { overflow-x: auto; border: 1px solid var(--line); border-radius: var(--radius); }
@@ -290,6 +292,7 @@ table.sheet-table { width: 100%; }
   #tab-jour { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='M12 7v5l3 2'/%3E%3C/svg%3E"); }
   #tab-frais { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 3h12v18l-3-2-3 2-3-2-3 2z'/%3E%3Cpath d='M9 8h6M9 12h6'/%3E%3C/svg%3E"); }
   #tab-releves { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 3h7l4 4v14H7z'/%3E%3Cpath d='M14 3v4h4M10 12h5M10 16h5'/%3E%3C/svg%3E"); }
+  #tab-paie { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='2.5' y='6' width='19' height='12' rx='2'/%3E%3Ccircle cx='12' cy='12' r='2.5'/%3E%3Cpath d='M6 9.5v5M18 9.5v5'/%3E%3C/svg%3E"); }
   #tab-parametres { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 7h10M18 7h2M4 17h2M10 17h10'/%3E%3Ccircle cx='16' cy='7' r='2'/%3E%3Ccircle cx='8' cy='17' r='2'/%3E%3C/svg%3E"); }
   .view { padding: 10px 8px calc(var(--nav-h) + 24px + env(safe-area-inset-bottom, 0px)); gap: 10px; }
   .toast { bottom: calc(var(--nav-h) + 14px + env(safe-area-inset-bottom, 0px)); max-width: calc(100vw - 24px); width: max-content; }
@@ -386,6 +389,10 @@ table.sheet-table { width: 100%; }
   #st-sites th:nth-child(2), #st-sites td:nth-child(2), #st-sites th:nth-child(3), #st-sites td:nth-child(3),
   #st-sites th:nth-child(5), #st-sites td:nth-child(5), #st-sites th:nth-child(6), #st-sites td:nth-child(6) { display: none; }
   #st-workers tbody th, #st-sites tbody th { white-space: normal; }
+  /* Paie : nom, total à payer, marge */
+  #pay-table th:nth-child(2), #pay-table td:nth-child(2), #pay-table th:nth-child(3), #pay-table td:nth-child(3),
+  #pay-table th:nth-child(4), #pay-table td:nth-child(4), #pay-table th:nth-child(6), #pay-table td:nth-child(6) { display: none; }
+  #pay-table tbody th { white-space: normal; }
 
   /* Formulaires et fenêtres */
   .field, .field.narrow { width: 100%; }
@@ -411,6 +418,7 @@ table.sheet-table { width: 100%; }
   .toolbar .btn.primary { font-size: 14px; padding-left: 4px; padding-right: 4px; }
   .cal input.cell { font-size: 15px; }
   .tab { font-size: 10px; }
+  .tab::before { width: 20px; height: 20px; }
 }
 
 @media print {

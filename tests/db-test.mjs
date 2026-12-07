@@ -64,7 +64,7 @@ const store = new SupaStore(fakeClient());
 
 // 1. Un visiteur non connecté (rôle anon) n'a accès à rien.
 await db.exec("set role anon");
-for (const t of ["workers", "entries", "expenses", "rates", "plan", "commission_bases"]) await assert.rejects(db.query(`select * from public.${t}`), /permission denied/);
+for (const t of ["workers", "entries", "expenses", "rates", "pay_rates", "plan", "commission_bases"]) await assert.rejects(db.query(`select * from public.${t}`), /permission denied/);
 await assert.rejects(db.query("insert into public.workers (name) values ('x')"), /permission denied/);
 ok("rôle anon : lecture et écriture refusées");
 // 1 bis. Connecté mais absent de la liste « acces » : rien à lire, rien à écrire.
@@ -105,6 +105,7 @@ for (const w of src.workers) await store.upsert("workers", w);
 for (const s of src.sites) await store.upsert("sites", { ...s, typeId: typeMap.get(s.typeId) });
 for (const r of src.rates) await store.upsert("rates", { ...r, typeId: typeMap.get(r.typeId) });
 for (const r of src.siteRates) await store.upsert("siteRates", r);
+for (const r of src.payRates) await store.upsert("payRates", { ...r, typeId: typeMap.get(r.typeId) });
 for (const e of src.entries) await store.upsert("entries", e);
 for (const x of src.expenses) await store.upsert("expenses", x);
 ref = await store.loadRef();
@@ -140,9 +141,20 @@ ok("heures hors limites, frais sans lien, suppression d'un ouvrier utilisé, dou
 const w = { id: crypto.randomUUID(), name: "Temporaire", role: null, fixedDay: 0, fixedMonth: 0, active: true };
 await store.upsert("workers", w);
 await store.upsert("rates", { workerId: w.id, typeId: ref.types[0].id, weekday: 30, saturday: null, sunday: null, holiday: null });
+// tarif payé : enregistré à part du tarif facturé, relu tel quel
+const paid = { workerId: w.id, typeId: ref.types[0].id, weekday: 21.5, saturday: 28, sunday: null, holiday: null };
+await store.upsert("payRates", paid);
+ref = await store.loadRef();
+assert.deepEqual(ref.payRates.find((r) => r.workerId === w.id), paid);
+assert.equal(ref.rates.find((r) => r.workerId === w.id).weekday, 30, "le tarif facturé n'est pas touché par le tarif payé");
+await as("intrus@exemple.be");
+assert.equal((await store.loadRef()).payRates.length, 0);
+await assert.rejects(store.upsert("payRates", { ...paid, weekday: 1 }), /Accès refusé/);
+await as("autorise@exemple.be");
 await store.remove("workers", w);
 ref = await store.loadRef();
 assert.ok(!ref.rates.some((r) => r.workerId === w.id));
+assert.ok(!ref.payRates.some((r) => r.workerId === w.id), "le tarif payé part avec l'ouvrier");
 await store.remove("entries", e0);
 assert.equal((await store.loadRange(e0.date, e0.date)).entries.filter((e) => e.workerId === e0.workerId && e.siteId === e0.siteId).length, 0);
 ok("suppression d'un ouvrier sans heures et d'une ligne d'heures");

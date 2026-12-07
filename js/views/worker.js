@@ -65,7 +65,36 @@ export function openWorkerSheet(app, workerId, opts = {}) {
   });
   for (const el of [nameIn, roleIn, activeIn, fdIn, fmIn, cpIn, cbIn]) el.addEventListener("change", saveIdentity);
 
-  // ---------------------------------------------------------------- tarifs par type de lieu
+  // ---------------------------------------------------------------- ce que je paie à l'ouvrier, par type de lieu
+  const payOf = (typeId) => app.ctx.payRates.get(workerId + "|" + typeId) || { workerId, typeId, weekday: null, saturday: null, sunday: null, holiday: null };
+  const payInputs = new Map();
+  const payRows = types.map((t) => h("tr", null, h("th", { scope: "row" }, t.name), DAY_TYPES.map((d) => {
+    const input = h("input", { type: "text", inputmode: "decimal", class: "money", id: `ws-p-${t.id}-${d}`, value: fmtField(payOf(t.id)[d]),
+      "aria-label": T`Tarif payé ${t.name}, ${DAY_LABELS[d]}` });
+    payInputs.set(t.id + "|" + d, input);
+    input.addEventListener("change", tracked(async () => {
+      const v = readMoney(input);
+      if (v === undefined) { input.value = fmtField(payOf(t.id)[d]); return; }
+      input.value = fmtField(v);
+      try { await app.saveRef("payRates", { ...payOf(t.id), [d]: v }); changed = true; refresh(); }
+      catch (err) { toast("Non enregistré : " + err.message, "error"); input.value = fmtField(payOf(t.id)[d]); }
+    }));
+    return h("td", { class: "num" }, input);
+  })));
+  const payFillBtn = h("button", { type: "button", class: "btn small", id: "ws-pfill", onclick: tracked(async () => {
+    const todo = types.map((t) => payOf(t.id)).filter((r) => r.weekday > 0 && DAY_TYPES.some((d) => !(r[d] > 0)));
+    if (!todo.length) { toast("Aucune case vide à compléter : renseignez d'abord le tarif semaine.", "info"); return; }
+    try {
+      for (const r of todo) {
+        await app.saveRef("payRates", { ...r, saturday: r.saturday > 0 ? r.saturday : r.weekday, sunday: r.sunday > 0 ? r.sunday : r.weekday, holiday: r.holiday > 0 ? r.holiday : r.weekday });
+      }
+      changed = true;
+      for (const t of types) for (const d of DAY_TYPES) payInputs.get(t.id + "|" + d).value = fmtField(payOf(t.id)[d]);
+      refresh();
+    } catch (err) { toast("Non enregistré : " + err.message, "error"); }
+  }) }, "Recopier le tarif semaine dans les cases vides");
+
+  // ---------------------------------------------------------------- tarifs facturés, par type de lieu
   const rateInputs = new Map();
   const rateRows = types.map((t) => h("tr", null, h("th", { scope: "row" }, t.name), DAY_TYPES.map((d) => {
     const input = h("input", { type: "text", inputmode: "decimal", class: "money", id: `ws-r-${t.id}-${d}`, value: fmtField(rateOf(t.id)[d]),
@@ -117,7 +146,9 @@ export function openWorkerSheet(app, workerId, opts = {}) {
       return;
     }
     fill(monthLine, T`${app.monthLabel()} : ${fmtNum(s.hoursTotal)} h · main-d'œuvre ${fmtEur(s.labour)} · frais fixes ${fmtEur(s.fixed)} · à rembourser ${fmtEur(s.refund)} · `,
-      h("strong", { id: "ws-total" }, "total dû " + fmtEur(s.total)),
+      h("strong", { id: "ws-total" }, "total à facturer " + fmtEur(s.total)),
+      h("span", { id: "ws-pay" }, T` · à payer à l'ouvrier ${fmtEur(s.payTotal)} · marge ${fmtEur(s.margin)}`),
+      s.payMissing ? h("span", { class: "chip warn", id: "ws-pay-missing" }, T`${s.payMissing} ligne${s.payMissing > 1 ? "s" : ""} sans tarif payé`) : null,
       s.missing ? h("span", { class: "chip warn" }, T`${s.missing} ligne${s.missing > 1 ? "s" : ""} sans tarif`) : null,
       s.commissionMissing ? h("span", { class: "chip warn", id: "ws-commission-missing" }, "Commission : montant à indiquer") : null);
   }
@@ -125,13 +156,19 @@ export function openWorkerSheet(app, workerId, opts = {}) {
   const body = h("div", { class: "sheet" },
     monthLine,
     h("section", { class: "sheet-section" },
-      h("h3", null, "Tarif de base (€/h)"),
+      h("h3", null, "Tarif facturé au client (€/h)"),
       types.length ? h("div", { class: "sheet-scroll" }, h("table", { class: "list form-table sheet-table", id: "ws-rates" },
         h("thead", null, h("tr", null, h("th", null, "Type de lieu"), DAY_TYPES.map((d) => h("th", { class: "num" }, DAY_LABELS[d])))),
         h("tbody", null, rateRows))) : h("p", { class: "muted" }, "Créez d'abord un type de lieu dans Paramètres > Lieux."),
       h("div", { class: "form-row" }, fillBtn, h("span", { class: "muted hint" }, "S'applique à tous les lieux de ce type, sauf tarif propre ci-dessous. Une case vide = pas de tarif : heures signalées et comptées à 0 €."))),
+    h("section", { class: "sheet-section", id: "ws-pay-section" },
+      h("h3", null, "Ce que je paie à l'ouvrier (€/h)"),
+      types.length ? h("div", { class: "sheet-scroll" }, h("table", { class: "list form-table sheet-table", id: "ws-pay-rates" },
+        h("thead", null, h("tr", null, h("th", null, "Type de lieu"), DAY_TYPES.map((d) => h("th", { class: "num" }, DAY_LABELS[d])))),
+        h("tbody", null, payRows))) : null,
+      h("div", { class: "form-row" }, payFillBtn, h("span", { class: "muted hint" }, "Son salaire de l'heure : un montant sur chantier, un autre à l'usine. Il sert à calculer ce que vous lui devez et votre marge ; il n'entre pas dans ce qui est facturé. Une case vide = heures comptées à 0 € dans la paie."))),
     h("section", { class: "sheet-section" },
-      h("h3", null, "Tarifs par lieu (€/h)"),
+      h("h3", null, "Tarifs facturés par lieu (€/h)"),
       h("p", { class: "muted hint" }, "Laissez vide pour appliquer le tarif de base, rappelé en gris dans la case. Remplissez pour donner à cet ouvrier un tarif propre à ce lieu."),
       siteRows.length > 10 ? siteFilter : null,
       siteRows.length ? h("div", { class: "sheet-scroll" }, h("table", { class: "list form-table sheet-table", id: "ws-sites" }, overrideHead("Lieu"), h("tbody", null, siteRows.map((r) => r.tr))))
@@ -146,7 +183,7 @@ export function openWorkerSheet(app, workerId, opts = {}) {
         h("div", { class: "field narrow" }, h("label", { for: "ws-cp" }, "Commission (%)"), cpIn),
         h("div", { class: "field" }, h("label", { for: "ws-cb" }, "Calculée sur"), cbIn),
         caField,
-        h("span", { class: "muted hint" }, "La commission s'ajoute à ce qui est dû à l'ouvrier. « Total à facturer » : main-d'œuvre, forfaits et frais à rembourser du mois. « Un montant que j'indique » : vous tapez le montant de chaque mois ; sans montant, pas de commission ce mois-là."))),
+        h("span", { class: "muted hint" }, "La commission s'ajoute au total à facturer. « Total à facturer » : main-d'œuvre, forfaits et frais à rembourser du mois. « Un montant que j'indique » : vous tapez le montant de chaque mois ; sans montant, pas de commission ce mois-là."))),
     h("section", { class: "sheet-section" },
       h("h3", null, "Identité"),
       h("div", { class: "form-row" },

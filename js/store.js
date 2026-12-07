@@ -9,6 +9,9 @@ const TABLES = {
       commissionPct: "commission_pct", commissionBase: "commission_base", active: "active" } },
   rates: { table: "rates", key: ["workerId", "typeId"],
     cols: { workerId: "worker_id", typeId: "type_id", weekday: "weekday", saturday: "saturday", sunday: "sunday", holiday: "holiday" } },
+  // Ce que l'ouvrier est payé de l'heure, par type de lieu. « rates » et « siteRates » sont les tarifs facturés au client.
+  payRates: { table: "pay_rates", key: ["workerId", "typeId"],
+    cols: { workerId: "worker_id", typeId: "type_id", weekday: "weekday", saturday: "saturday", sunday: "sunday", holiday: "holiday" } },
   siteRates: { table: "site_rates", key: ["workerId", "siteId"],
     cols: { workerId: "worker_id", siteId: "site_id", weekday: "weekday", saturday: "saturday", sunday: "sunday", holiday: "holiday" } },
   holidays: { table: "holidays", key: ["day"], cols: { day: "day", label: "label" } },
@@ -22,7 +25,7 @@ const TABLES = {
     cols: { id: "id", date: "exp_date", workerId: "worker_id", siteId: "site_id", category: "category",
       description: "description", amount: "amount", reimburse: "reimburse" } },
 };
-const REF = ["types", "sites", "workers", "rates", "siteRates", "holidays"];
+const REF = ["types", "sites", "workers", "rates", "siteRates", "payRates", "holidays"];
 
 export function uuid() {
   if (globalThis.crypto && crypto.randomUUID) return crypto.randomUUID();
@@ -48,7 +51,7 @@ const friendly = (msg) => {
 
 // ------------------------------------------------------------------ mode démo
 const LS_KEY = "pointage-demo-v1";
-const emptyDb = () => ({ types: [], sites: [], workers: [], rates: [], siteRates: [], holidays: [], entries: [], expenses: [], plan: [], bases: [] });
+const emptyDb = () => ({ types: [], sites: [], workers: [], rates: [], siteRates: [], payRates: [], holidays: [], entries: [], expenses: [], plan: [], bases: [] });
 
 class LocalStore {
   constructor() {
@@ -97,9 +100,9 @@ class LocalStore {
       throw new Error(friendly("foreign key"));
     }
     this.db[name] = this.db[name].filter((r) => !sameKey(def, r, row));
-    if (name === "workers") { this.db.rates = this.db.rates.filter((r) => r.workerId !== row.id); this.db.siteRates = this.db.siteRates.filter((r) => r.workerId !== row.id); this.db.plan = this.db.plan.filter((r) => r.workerId !== row.id); this.db.bases = this.db.bases.filter((r) => r.workerId !== row.id); }
+    if (name === "workers") { this.db.rates = this.db.rates.filter((r) => r.workerId !== row.id); this.db.payRates = this.db.payRates.filter((r) => r.workerId !== row.id); this.db.siteRates = this.db.siteRates.filter((r) => r.workerId !== row.id); this.db.plan = this.db.plan.filter((r) => r.workerId !== row.id); this.db.bases = this.db.bases.filter((r) => r.workerId !== row.id); }
     if (name === "sites") { this.db.siteRates = this.db.siteRates.filter((r) => r.siteId !== row.id); this.db.plan = this.db.plan.filter((r) => r.siteId !== row.id); }
-    if (name === "types") this.db.rates = this.db.rates.filter((r) => r.typeId !== row.id);
+    if (name === "types") { this.db.rates = this.db.rates.filter((r) => r.typeId !== row.id); this.db.payRates = this.db.payRates.filter((r) => r.typeId !== row.id); }
     this.persist();
   }
   exportJson() { return JSON.stringify(this.db, null, 1); }
@@ -132,6 +135,11 @@ class LocalStore {
       { workerId: w, typeId: T.ch, weekday: grid[i][0], saturday: grid[i][1], sunday: grid[i][2], holiday: grid[i][3] },
       { workerId: w, typeId: T.us, weekday: grid[i][4], saturday: grid[i][5], sunday: grid[i][6], holiday: grid[i][7] }]);
     this.db.siteRates = [{ workerId: W[0], siteId: S.b, weekday: 50, saturday: null, sunday: null, holiday: null }];
+    // ce que chaque ouvrier est payé de l'heure : chantier (semaine, samedi, dimanche, férié), puis usine
+    const paid = [[28, 35, 42, 42, 25, 31, 38, 38], [26, 32, 40, 40, 23, 29, 36, 36], [30, 38, 46, 46, 27, 34, 42, 42], [20, 25, 30, 30, 18, 22, 27, 27]];
+    this.db.payRates = W.flatMap((w, i) => [
+      { workerId: w, typeId: T.ch, weekday: paid[i][0], saturday: paid[i][1], sunday: paid[i][2], holiday: paid[i][3] },
+      { workerId: w, typeId: T.us, weekday: paid[i][4], saturday: paid[i][5], sunday: paid[i][6], holiday: paid[i][7] }]);
     const plan = [[W[0], S.a, 8], [W[1], S.a, 8], [W[2], S.b, 8], [W[3], S.b, 7.5]];
     for (let d = 1; d <= 12; d++) {
       const date = ymd(year, month, d);

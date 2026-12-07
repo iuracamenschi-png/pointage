@@ -49,7 +49,7 @@ create table if not exists public.commission_bases (
   primary key (worker_id, month)
 );
 
--- Tarif horaire d'un ouvrier par type de lieu et par type de jour (montants fixes)
+-- Tarif horaire FACTURÉ AU CLIENT pour un ouvrier, par type de lieu et par type de jour (montants fixes)
 create table if not exists public.rates (
   worker_id uuid not null references public.workers(id) on delete cascade,
   type_id   uuid not null references public.place_types(id) on delete cascade,
@@ -60,7 +60,19 @@ create table if not exists public.rates (
   primary key (worker_id, type_id)
 );
 
--- Tarif spécial « cet ouvrier sur ce lieu » : remplace le tarif par type quand il est rempli
+-- Ce que l'ouvrier est payé de l'heure (son salaire), par type de lieu et par type de jour.
+-- Les tables « rates » et « site_rates » sont les tarifs facturés au client.
+create table if not exists public.pay_rates (
+  worker_id uuid not null references public.workers(id) on delete cascade,
+  type_id   uuid not null references public.place_types(id) on delete cascade,
+  weekday   numeric(10,2),
+  saturday  numeric(10,2),
+  sunday    numeric(10,2),
+  holiday   numeric(10,2),
+  primary key (worker_id, type_id)
+);
+
+-- Tarif facturé spécial « cet ouvrier sur ce lieu » : remplace le tarif par type quand il est rempli
 create table if not exists public.site_rates (
   worker_id uuid not null references public.workers(id) on delete cascade,
   site_id   uuid not null references public.sites(id) on delete cascade,
@@ -182,7 +194,7 @@ grant select, insert, update, delete on public.acces to service_role;
 do $$
 declare t text;
 begin
-  foreach t in array array['place_types','sites','workers','rates','site_rates','holidays','entries','expenses','plan','commission_bases'] loop
+  foreach t in array array['place_types','sites','workers','rates','site_rates','pay_rates','holidays','entries','expenses','plan','commission_bases'] loop
     execute format('alter table public.%I enable row level security', t);
     execute format('revoke all on public.%I from anon', t);
     execute format('grant select, insert, update, delete on public.%I to authenticated', t);

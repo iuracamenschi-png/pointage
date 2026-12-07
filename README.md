@@ -12,7 +12,8 @@ Site statique (HTML, CSS, JavaScript, sans étape de compilation) + base de donn
 | **Calendrier** | Grille du mois : une ligne par lieu et par ouvrier, une colonne par jour. On tape les heures dans les cases. Vue « par lieu » ou « par ouvrier ». Un chantier ajouté au mois reste au planning même sans ouvrier ni heures ; on y ajoute les ouvriers ensuite. |
 | **Jour** | Fiche d'une date : lignes d'heures avec notes, ajout d'une équipe entière sur un lieu, copie du dernier jour encodé. |
 | **Frais** | Achats liés à un lieu, dépenses avancées par un ouvrier et à lui rembourser. |
-| **Relevés** | Par ouvrier : heures, main-d'œuvre, frais fixes, remboursements, total dû, détail jour par jour, impression et export CSV. Par lieu : coût du mois. |
+| **Relevés** | Par ouvrier : heures, main-d'œuvre, frais fixes, remboursements, total à facturer, détail jour par jour, impression et export CSV. Par lieu : coût du mois. |
+| **Paie** | Ce que l'on paie à chaque ouvrier : heures × tarif payé (chantier ou usine) + frais à rembourser, en face du total à facturer, avec la marge. Détail imprimable par ouvrier (sans rien de ce qui est facturé), export CSV. |
 | **Fiche ouvrier** | Un clic sur le nom d'un ouvrier, depuis n'importe quel écran : son tarif de base par type de lieu et par jour, ses tarifs propres lieu par lieu (tous les lieux sont listés, le tarif de base est rappelé en gris), ses frais fixes, son total du mois. |
 | **Fiche lieu** | Un clic sur le nom d'un lieu : les tarifs propres des ouvriers sur ce lieu, son nom, son client, son type, son coût du mois. |
 | **Création rapide** | Depuis le calendrier : « Ajouter un chantier » (nouveau, ou déjà créé) l'inscrit tout de suite au planning du mois affiché ; « Nouvel ouvrier », ou « Créer… » dans les listes d'ajout. La fiche du nouvel ouvrier s'ouvre aussitôt pour régler ses tarifs. Une croix au survol d'une ligne retire un chantier ou un ouvrier du mois. |
@@ -33,14 +34,19 @@ En dessous de 720 px de large (réglé sur un Samsung Galaxy A55, 412 px ; véri
 ## Règles de calcul
 
 - **Type de jour** : férié (liste des jours fériés) > dimanche > samedi > semaine.
-- **Tarif horaire** d'une ligne, en euros, montant fixe :
+- Le site tient **deux tarifs** par ouvrier : celui qui est **facturé au client** et celui qui est **payé à l'ouvrier**.
+- **Tarif facturé** d'une ligne, en euros, montant fixe :
   1. le tarif propre « cet ouvrier sur ce lieu », s'il est rempli pour ce type de jour ;
   2. sinon le tarif de base de l'ouvrier pour le type du lieu (chantier, usine…) et ce type de jour ;
   3. sinon la ligne est signalée « tarif manquant » et comptée à 0 €.
 - **Montant** d'une ligne = heures × tarif, arrondi au centime.
+- **Tarif payé** à l'ouvrier (son salaire de l'heure) : un montant par type de lieu (chantier, usine…) et par type de jour,
+  sans tarif propre à un lieu. Vide = ligne signalée « tarif payé manquant » et comptée à 0 € dans la paie.
+- **Total à facturer** = main-d'œuvre au tarif facturé + frais fixes + frais à rembourser.
+  **Total à payer** à l'ouvrier = heures × tarif payé + frais à rembourser. **Marge** = total à facturer − total à payer.
 - **Frais fixes** d'un ouvrier = forfait par jour travaillé × nombre de jours avec des heures
   + forfait mensuel s'il a travaillé au moins un jour dans le mois
-  + commission en % (0 à 100). La commission s'ajoute à ce qui est dû à l'ouvrier ; elle se calcule, au choix
+  + commission en % (0 à 100). La commission s'ajoute au total à facturer ; elle se calcule, au choix
   dans sa fiche, sur le total qu'il facture avant commission (main-d'œuvre + forfaits + frais à rembourser),
   sur la seule main-d'œuvre, ou sur **un montant indiqué à la main** pour chaque mois (sans montant ce mois-là :
   pas de commission, et le relevé le signale). Elle est arrondie au centime, une fois par mois.

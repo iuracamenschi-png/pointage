@@ -29,7 +29,7 @@ export const RU = {
   "Montant": "Сумма", "Note": "Примечание", "Date": "Дата", "Catégorie": "Категория", "Description": "Описание", "Client": "Клиент",
   "Type": "Тип", "Type de lieu": "Тип объекта", "Nom": "Имя", "Fonction": "Должность", "Total": "Итого", "Inactif": "Неактивен",
   "Main-d'œuvre": "Оплата труда", "Frais fixes": "Фиксированные выплаты", "Frais à rembourser": "К возмещению", "À rembourser": "К возмещению",
-  "Total dû": "Итого к выплате", "Total dû aux ouvriers": "Итого к выплате рабочим", "Coût total": "Итого затрат", "Frais et matériel": "Расходы и материалы",
+  "Total à facturer": "Итого по счёту", "Coût total": "Итого затрат", "Frais et matériel": "Расходы и материалы",
   "Tarif manquant": "Нет ставки", "Tarif propre": "Своя ставка", "tarif du lieu": "ставка объекта", "Manquant": "Нет",
   "Facultatif": "Необязательно", "Aucun": "Нет",
   "{} h": "{0} ч", "{}/h": "{0}/ч", "{} (€/h)": "{0} (€/ч)", "{} / jour": "{0} / день", "{} / mois": "{0} / месяц",
@@ -151,8 +151,8 @@ export const RU = {
   "Frais · {}": "Расходы · {0}", "Frais du mois": "Расходы за месяц", "Dont à rembourser aux ouvriers": "Из них к возмещению рабочим",
   "Ajouter un frais": "Добавить расход", "Modifier le frais": "Изменить расход", "Montant (€)": "Сумма (€)",
   "À rembourser à l'ouvrier (il a avancé l'argent)": "Возместить рабочему (он заплатил из своих)",
-  "Un frais lié à un lieu s'ajoute au coût de ce lieu. Un frais à rembourser s'ajoute à ce qui est dû à l'ouvrier.":
-    "Расход, привязанный к объекту, добавляется к затратам объекта. Расход к возмещению добавляется к выплате рабочему.",
+  "Un frais lié à un lieu s'ajoute au coût de ce lieu. Un frais à rembourser s'ajoute à ce que vous payez à l'ouvrier et au total à facturer.":
+    "Расход, привязанный к объекту, добавляется к затратам объекта. Расход к возмещению добавляется к выплате рабочему и к итогу по счёту.",
   "Indiquez la date.": "Укажите дату.", "Indiquez un montant valide, par exemple 62,40.": "Укажите сумму правильно, например 62,40.",
   "Liez le frais à un ouvrier, à un lieu, ou aux deux.": "Привяжите расход к рабочему, к объекту или к обоим.",
   "Frais enregistré.": "Расход сохранён.", "Frais enregistré au {} (autre mois).": "Расход сохранён на {0} (другой месяц).",
@@ -176,7 +176,7 @@ export const RU = {
   "{} jour{} × {}": "{0} {0|день|дня|дней} × {2}",
   "Dû : au moins un jour travaillé": "Положена: есть хотя бы один рабочий день", "Non dû : aucun jour travaillé": "Не положена: нет рабочих дней",
   "Aucun frais à rembourser ce mois.": "В этом месяце возмещать нечего.",
-  "Total dû pour {}": "Итого к выплате за {0}", "Coût total pour {}": "Итого затрат за {0}", "Aucun coût pour {}.": "За {0} затрат нет.",
+  "Total à facturer pour {}": "Итого по счёту за {0}", "Coût total pour {}": "Итого затрат за {0}", "Aucun coût pour {}.": "За {0} затрат нет.",
   "Coût = heures payées aux ouvriers sur ce lieu + frais liés au lieu. Les frais fixes des ouvriers ne sont pas répartis par lieu.":
     "Затраты = оплата часов рабочих на объекте + расходы по объекту. Фиксированные выплаты рабочим по объектам не распределяются.",
   "Main-d'œuvre par ouvrier": "Оплата труда по рабочим", "Aucune heure sur ce lieu ce mois.": "В этом месяце на объекте часов нет.",
@@ -187,8 +187,29 @@ export const RU = {
   "{} : aucune heure ni frais sur ce lieu.": "{0}: на этом объекте нет ни часов, ни расходов.",
   "{} : {} h · main-d'œuvre {} · frais fixes {} · à rembourser {} · ": "{0}: {1} ч · оплата труда {2} · фикс. выплаты {3} · к возмещению {4} · ",
   "{} : {} h · main-d'œuvre {} · frais et matériel {} · ": "{0}: {1} ч · оплата труда {2} · расходы и материалы {3} · ",
-  "total dû {}": "итого к выплате {0}", "coût total {}": "итого затрат {0}",
-  "Tarif de base (€/h)": "Базовая ставка (€/ч)", "Tarifs par lieu (€/h)": "Ставки по объектам (€/ч)",
+  "total à facturer {}": "итого по счёту {0}", "coût total {}": "итого затрат {0}",
+  "Tarif facturé au client (€/h)": "Ставка для клиента (€/ч)", "Tarifs facturés par lieu (€/h)": "Ставки для клиента по объектам (€/ч)",
+  "Ce que je paie à l'ouvrier (€/h)": "Сколько я плачу рабочему (€/ч)", "Tarif payé {}, {}": "Оплата рабочему: {0}, {1}",
+  "Son salaire de l'heure : un montant sur chantier, un autre à l'usine. Il sert à calculer ce que vous lui devez et votre marge ; il n'entre pas dans ce qui est facturé. Une case vide = heures comptées à 0 € dans la paie.":
+    "Его почасовая оплата: одна сумма на стройке, другая на заводе. По ней считается, сколько вы ему должны, и ваша маржа; в счёт клиенту она не входит. Пустая ячейка = часы считаются как 0 € в зарплате.",
+  " · à payer à l'ouvrier {} · marge {}": " · к выплате рабочему {0} · маржа {1}",
+  "{} ligne{} sans tarif payé": "{0} {0|строка|строки|строк} без ставки оплаты",
+  "{} ligne{} sans tarif payé : montant compté à 0 €.": "{0} {0|строка|строки|строк} без ставки оплаты: сумма считается как 0 €.",
+  "{} ligne{} sans tarif payé : {} salaire est compté à 0 €. ": "{0} {0|строка|строки|строк} без ставки оплаты: зарплата считается как 0 €. ",
+  "{} ligne{} sans tarif payé : {} salaire est compté à 0 €. Ouvrez la fiche de l'ouvrier et remplissez « Ce que je paie à l'ouvrier ».":
+    "{0} {0|строка|строки|строк} без ставки оплаты: зарплата считается как 0 €. Откройте карточку рабочего и заполните «Сколько я плачу рабочему».",
+  "Voir la paie": "Открыть зарплату", "À payer aux ouvriers": "К выплате рабочим", "Marge": "Маржа",
+  // Écran Paie
+  "Paie": "Зарплата", "Paie · {}": "Зарплата · {0}", "Paie de {}": "Зарплата за {0}", "Salaires": "Зарплаты", "Salaire": "Зарплата",
+  "Total à payer aux ouvriers": "Итого к выплате рабочим", "Total à payer": "Итого к выплате", "Total à payer pour {}": "Итого к выплате за {0}",
+  "Tarif payé manquant": "Нет ставки оплаты", "Tarif payé": "Ставка оплаты",
+  "Salaire = heures × tarif payé à l'ouvrier (chantier ou usine, selon le jour). Total à payer = salaire + frais à rembourser. Marge = total à facturer − total à payer. Cliquez sur un ouvrier pour voir le détail jour par jour.":
+    "Зарплата = часы × ставка оплаты рабочему (стройка или завод, по типу дня). Итого к выплате = зарплата + расходы к возмещению. Маржа = итого по счёту − итого к выплате. Нажмите на рабочего, чтобы увидеть детали по дням.",
+  "Facturé pour cet ouvrier ce mois : {}. Marge : {}.": "По счёту за этого рабочего в этом месяце: {0}. Маржа: {1}.",
+  "Facturés au client": "Для клиента", "Payés aux ouvriers": "Оплата рабочим", "Tarifs affichés": "Какие ставки показаны",
+  "Tarifs payés aux ouvriers": "Ставки оплаты рабочим", "Tarifs facturés au client": "Ставки для клиента",
+  "Ce que chaque ouvrier est payé de l'heure, en euros : un montant par type de lieu et par type de jour. Sert à la paie et à la marge. Une case vide = heures comptées à 0 € dans la paie.":
+    "Сколько каждый рабочий получает за час, в евро: сумма по типу объекта и типу дня. Используется для зарплаты и маржи. Пустая ячейка = часы считаются как 0 € в зарплате.",
   "Tarifs des ouvriers sur ce lieu (€/h)": "Ставки рабочих на этом объекте (€/ч)",
   "Tarif {}, {}": "Ставка: {0}, {1}", "{}, {}, tarif propre": "{0}, {1}, своя ставка",
   "Recopier le tarif semaine dans les cases vides": "Заполнить пустые ячейки будничной ставкой",
@@ -207,13 +228,13 @@ export const RU = {
   "Par jour travaillé (€)": "За отработанный день (€)", "Par mois (€)": "В месяц (€)",
   "Menu": "Меню", "Semaine précédente": "Предыдущая неделя", "Semaine suivante": "Следующая неделя",
   "Commission (%)": "Комиссия (%)", "Commission": "Комиссия", "Calculée sur": "Рассчитывается от",
-  "Total à facturer": "Вся сумма счёта", "Main-d'œuvre seule": "Только оплата труда", "Un montant que j'indique": "Сумма, которую я указываю",
+  "Main-d'œuvre seule": "Только оплата труда", "Un montant que j'indique": "Сумма, которую я указываю",
   "Montant pour {} (€)": "Сумма за {0} (€)", "{} % × {} (montant indiqué)": "{0} % × {1} (указанная сумма)",
   "Montant à indiquer dans la fiche": "Укажите сумму в карточке", "Commission : montant à indiquer": "Комиссия: укажите сумму",
-  "La commission s'ajoute à ce qui est dû à l'ouvrier. « Total à facturer » : main-d'œuvre, forfaits et frais à rembourser du mois. « Un montant que j'indique » : vous tapez le montant de chaque mois ; sans montant, pas de commission ce mois-là.":
-    "Комиссия прибавляется к сумме, причитающейся рабочему. «Вся сумма счёта»: оплата труда, фиксированные выплаты и расходы к возмещению за месяц. «Сумма, которую я указываю»: вы вводите сумму на каждый месяц; без суммы комиссии в этом месяце нет.",
+  "La commission s'ajoute au total à facturer. « Total à facturer » : main-d'œuvre, forfaits et frais à rembourser du mois. « Un montant que j'indique » : vous tapez le montant de chaque mois ; sans montant, pas de commission ce mois-là.":
+    "Комиссия прибавляется к итогу по счёту. «Итого по счёту»: оплата труда, фиксированные выплаты и расходы к возмещению за месяц. «Сумма, которую я указываю»: вы вводите сумму на каждый месяц; без суммы комиссии в этом месяце нет.",
   "Commission non valide : un pourcentage entre 0 et 100, par exemple 5 ou 7,5.": "Неверная комиссия: укажите процент от 0 до 100, например 5 или 7,5.",
-  "{} % × {} (total à facturer avant commission)": "{0} % × {1} (вся сумма счёта до комиссии)",
+  "{} % × {} (total à facturer avant commission)": "{0} % × {1} (итого по счёту до комиссии)",
   "{} % × {} (main-d'œuvre)": "{0} % × {1} (оплата труда)", "commission {} %": "комиссия {0} %",
   "L'un, l'autre ou les deux. Le forfait mensuel est dû dès un jour travaillé dans le mois.": "Одно, другое или оба. Месячная выплата положена, если в месяце есть хотя бы один рабочий день.",
   "Identité": "Данные", "Actif (proposé dans les listes de saisie)": "Активен (показывается в списках при вводе)",
@@ -242,9 +263,9 @@ export const RU = {
   "Tarif de base pour tous": "Базовая ставка для всех", "{} ouvrier{} avec un tarif propre": "Своя ставка: {0} {0|рабочий|рабочих|рабочих}",
   "Aucun lieu pour l'instant.": "Объектов пока нет.", "Ajouter un lieu": "Добавить объект", "Ajouter et ouvrir sa fiche": "Добавить и открыть карточку",
   "Créez d'abord un type de lieu.": "Сначала создайте тип объекта.",
-  "Tarifs de base": "Базовые ставки", "Tarifs par lieu": "Ставки по объектам",
-  "Tarif horaire payé à l'ouvrier, en euros : un montant fixe par type de lieu et par type de jour. Il s'applique partout, sauf tarif propre à un lieu (plus bas). Une case vide = pas de tarif : heures signalées et comptées à 0 €.":
-    "Почасовая ставка рабочего в евро: фиксированная сумма для каждого типа объекта и типа дня. Действует везде, кроме объектов со своей ставкой (ниже). Пустая ячейка = нет ставки: часы отмечаются и считаются как 0 €.",
+  "Tarifs par lieu": "Ставки по объектам",
+  "Tarif horaire facturé au client, en euros : un montant fixe par type de lieu et par type de jour. Il s'applique partout, sauf tarif propre à un lieu (plus bas). Une case vide = pas de tarif : heures signalées et comptées à 0 €.":
+    "Почасовая ставка для клиента в евро: фиксированная сумма для каждого типа объекта и типа дня. Действует везде, кроме объектов со своей ставкой (ниже). Пустая ячейка = нет ставки: часы отмечаются и считаются как 0 €.",
   "Créez d'abord au moins un ouvrier et un type de lieu.": "Сначала создайте хотя бы одного рабочего и один тип объекта.",
   "Compléter les cases samedi, dimanche et férié vides avec le tarif semaine, pour {} tarif{} ? Les cases déjà remplies ne changent pas.":
     "Заполнить пустые ячейки субботы, воскресенья и праздников будничной ставкой ({0} {0|ставка|ставки|ставок})? Заполненные ячейки не изменятся.",

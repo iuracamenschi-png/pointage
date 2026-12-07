@@ -134,7 +134,13 @@ export function renderSettings(app, root) {
   function ratesTab() {
     const types = [...app.ref.types].sort(byName);
     const workers = [...app.ref.workers].sort((a, b) => (a.active === false) - (b.active === false) || byName(a, b));
-    const rateOf = (workerId, typeId) => app.ctx.rates.get(workerId + "|" + typeId) || { workerId, typeId, weekday: null, saturday: null, sunday: null, holiday: null };
+    // La même grille sert aux tarifs facturés au client et aux tarifs payés aux ouvriers.
+    const paid = ui.rateKind === "pay";
+    const table = paid ? "payRates" : "rates";
+    const rateOf = (workerId, typeId) => app.ctx[table].get(workerId + "|" + typeId) || { workerId, typeId, weekday: null, saturday: null, sunday: null, holiday: null };
+    const kind = (value, label) => h("button", { type: "button", class: "seg" + ((paid ? "pay" : "bill") === value ? " active" : ""), id: "rate-kind-" + value,
+      onclick: () => { ui.rateKind = value; app.render(); } }, label);
+    root.append(h("div", { class: "segmented", role: "group", "aria-label": "Tarifs affichés" }, kind("bill", "Facturés au client"), kind("pay", "Payés aux ouvriers")));
 
     const filter = h("input", { type: "search", id: "rate-filter", placeholder: "Filtrer par nom…", value: ui.rateFilter || "", "aria-label": "Filtrer les ouvriers",
       oninput: () => { ui.rateFilter = filter.value; applyFilter(); } });
@@ -144,14 +150,14 @@ export function renderSettings(app, root) {
       for (const t of types) {
         for (const d of DAY_TYPES) {
           const r = rateOf(w.id, t.id);
-          const input = h("input", { type: "text", inputmode: "decimal", class: "money", id: `r-${w.id}-${t.id}-${d}`, value: fmtField(r[d]),
+          const input = h("input", { type: "text", inputmode: "decimal", class: "money", id: `${paid ? "p" : "r"}-${w.id}-${t.id}-${d}`, value: fmtField(r[d]),
             "aria-label": `${w.name}, ${tr(t.name)}, ${tr(DAY_LABELS[d])}` });
           input.addEventListener("change", async () => {
             const v = readMoney(input);
             if (v === undefined) { input.value = fmtField(rateOf(w.id, t.id)[d]); return; }
             const row = { ...rateOf(w.id, t.id), [d]: v };
             input.value = fmtField(v);
-            await save("rates", row);
+            await save(table, row);
           });
           tds.push(h("td", { class: "num" + (d === "weekday" ? " first" : "") }, input));
         }
@@ -165,8 +171,10 @@ export function renderSettings(app, root) {
       for (const tr of body.children) tr.hidden = !!q && !tr.dataset.text.includes(q);
     }
 
-    root.append(h("h2", null, "Tarifs de base"),
-      h("p", { class: "muted hint" }, "Tarif horaire payé à l'ouvrier, en euros : un montant fixe par type de lieu et par type de jour. Il s'applique partout, sauf tarif propre à un lieu (plus bas). Une case vide = pas de tarif : heures signalées et comptées à 0 €."));
+    root.append(h("h2", null, paid ? "Tarifs payés aux ouvriers" : "Tarifs facturés au client"),
+      h("p", { class: "muted hint" }, paid
+        ? "Ce que chaque ouvrier est payé de l'heure, en euros : un montant par type de lieu et par type de jour. Sert à la paie et à la marge. Une case vide = heures comptées à 0 € dans la paie."
+        : "Tarif horaire facturé au client, en euros : un montant fixe par type de lieu et par type de jour. Il s'applique partout, sauf tarif propre à un lieu (plus bas). Une case vide = pas de tarif : heures signalées et comptées à 0 €."));
     if (!types.length || !workers.length) {
       root.append(h("div", { class: "empty" }, h("p", null, "Créez d'abord au moins un ouvrier et un type de lieu.")));
       return;
@@ -192,11 +200,12 @@ export function renderSettings(app, root) {
       const ok = await app.confirm(T`Compléter les cases samedi, dimanche et férié vides avec le tarif semaine, pour ${todo.length} tarif${todo.length > 1 ? "s" : ""} ? Les cases déjà remplies ne changent pas.`,
         { title: "Recopier le tarif semaine", okLabel: "Compléter" });
       if (!ok) return;
-      try { for (const row of todo) await app.saveRef("rates", row); toast("Cases complétées."); }
+      try { for (const row of todo) await app.saveRef(table, row); toast("Cases complétées."); }
       catch (err) { toast("Incomplet : " + err.message, "error"); }
       app.render();
     }
 
+    if (paid) return;   // les tarifs propres à un lieu ne concernent que ce qui est facturé
     // Tarifs spéciaux : un ouvrier sur un lieu précis.
     const sites = [...app.ref.sites].sort(byName);
     const special = app.ref.siteRates.filter((r) => DAY_TYPES.some((d) => r[d] > 0)).sort((a, b) => app.workerName(a.workerId).localeCompare(app.workerName(b.workerId), "fr") || app.siteName(a.siteId).localeCompare(app.siteName(b.siteId), "fr"));

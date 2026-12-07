@@ -76,6 +76,30 @@ const grand = await page.$eval("#cal tfoot tr td.amt", (el) => el.textContent.re
 check("pied de tableau = main-d'œuvre", grand === eur(tot.labour), grand);
 await shot("01-calendrier"); await noLeak("calendrier");
 
+// --- 1 bis. Paie : ce que l'on paie aux ouvriers, calculé à la main sur le jeu d'exemple
+// ex1 : chantier semaine 7 × 8 + 4 + 8 = 68 h × 28 = 1904 ; usine 4 h × 25 = 100 ; 2 samedis × 5 h × 35 = 350 → salaire 2354 ; + 62,40 remboursés = 2416,40
+// ex2 : 72 h × 26 = 1872 ; ex3 : 72 h × 30 = 2160 ; ex4 : 67,5 h × 20 = 1350 → salaires 7736 ; à payer 7798,40 ; marge 12 939,40 − 7798,40 = 5141
+const payW1 = await page.evaluate((id) => { const s = window.pointage.summary.workers.get(id); return { pay: s.pay, payTotal: s.payTotal, margin: s.margin, missing: s.payMissing }; }, w1.id);
+check("paie ex1 : salaire, total à payer, marge", payW1.pay === 2354 && payW1.payTotal === 2416.4 && payW1.margin === 1643 && payW1.missing === 0, JSON.stringify(payW1));
+check("kpi : total à facturer, à payer, marge", (await text("#kpi-due")) === eur(expectDue) && (await text("#kpi-pay")) === eur(7798.4) && (await text("#kpi-margin")) === eur(5141)
+  && (await page.$eval("#kpi-due", (el) => el.parentElement.querySelector(".kpi-label").textContent)) === "Total à facturer", `${await text("#kpi-pay")} / ${await text("#kpi-margin")}`);
+check("pas d'alerte tarif payé", (await page.$eval("#pay-alert", (el) => el.hidden)) && (await text("#kpi-pay-sub")) === "");
+await page.click("#tab-paie"); await page.waitForSelector("#pay-table");
+check("paie : totaux", (await text("#pay-salary")) === eur(7736) && (await text("#pay-total")) === eur(7798.4) && (await text("#pay-billed")) === eur(expectDue) && (await text("#pay-margin")) === eur(5141),
+  `${await text("#pay-salary")} / ${await text("#pay-total")} / ${await text("#pay-margin")}`);
+const payRow = await text(`#pay-table tr[data-id="${w1.id}"]`);
+check("paie : ligne de l'ouvrier 1", payRow.includes(eur(2354)) && payRow.includes(eur(2416.4)) && payRow.includes(eur(4059.4)) && payRow.includes(eur(1643)), payRow);
+check("paie : aucun tarif payé manquant", (await page.$("#pay-missing")) === null);
+await shot("01b-paie"); await noLeak("paie");
+await page.click(`#pay-table tr[data-id="${w1.id}"]`); await page.waitForSelector("#pay-statement");
+const paySheet = await text("#pay-statement");
+check("paie : détail de l'ouvrier 1", (await text("#pay-worker-total")) === eur(2416.4) && paySheet.includes(eur(28)) && paySheet.includes(eur(35)) && paySheet.includes(eur(2354)), await text("#pay-worker-total"));
+check("paie : la feuille de l'ouvrier ne montre rien de ce qui est facturé", !paySheet.includes(eur(45)) && !paySheet.includes(eur(4059.4)) && !paySheet.includes(eur(1643))
+  && (await text("#pay-margin-line")).includes(eur(4059.4)) && (await page.$eval("#pay-margin-line", (el) => el.classList.contains("no-print"))));
+await shot("01c-paie-ouvrier"); await noLeak("paie d'un ouvrier");
+await page.click("#pay-back"); await page.waitForSelector("#pay-table");
+await page.click("#tab-calendrier"); await page.waitForSelector("#cal");
+
 // --- 2. Saisie dans une case : ex4 sur Beta le 14/12 (lundi), 7h30 → 7,5 h × 32 = 240
 const ids = await page.evaluate(() => { const a = window.pointage; const f = (l, n) => l.find((x) => x.name.startsWith(n)).id;
   return { w1: f(a.ref.workers, "Ouvrier exemple 1"), w4: f(a.ref.workers, "Ouvrier exemple 4"), alpha: f(a.ref.sites, "Chantier Alpha"), beta: f(a.ref.sites, "Chantier Beta"), usine: f(a.ref.sites, "Usine") }; });
@@ -143,38 +167,47 @@ const typeCh = await page.evaluate(() => window.pointage.ref.types.find((t) => t
 await page.click(`#cal button.name-link[data-worker="${w5.id}"]`); await page.waitForSelector("#worker-sheet");
 check("curseur sur le premier tarif vide", (await page.evaluate(() => document.activeElement.id)) === `ws-r-${typeCh}-weekday`, await page.evaluate(() => document.activeElement.id));
 await page.keyboard.type("40"); await page.keyboard.press("Tab"); await settle();
-check("total dans la fiche", (await text("#ws-total")) === "total dû " + eur(252.5), await text("#ws-total"));
+check("total dans la fiche", (await text("#ws-total")) === "total à facturer " + eur(252.5), await text("#ws-total"));
+// ce que je paie à l'ouvrier : rien tant que la ligne est vide (signalé), puis 6 h × 25 = 150 ; marge 252,50 − 150 = 102,50
+check("fiche : tarif payé manquant signalé", (await page.$("#ws-pay-missing")) !== null && (await text("#ws-pay")).includes(eur(0)), await text("#ws-pay"));
+await page.click(`#ws-p-${typeCh}-weekday`); await page.keyboard.type("25"); await page.keyboard.press("Tab"); await settle();
+check("fiche : à payer et marge", (await text("#ws-pay")).includes(eur(150)) && (await text("#ws-pay")).includes(eur(102.5)) && (await page.$("#ws-pay-missing")) === null
+  && (await text("#ws-total")) === "total à facturer " + eur(252.5), await text("#ws-pay"));
+await page.click("#ws-pfill"); await settle(); await sleep(100);
+const pay5 = await page.evaluate((k) => window.pointage.ctx.payRates.get(k), `${w5.id}|${typeCh}`);
+check("fiche : tarif payé recopié sur samedi, dimanche et férié", pay5.weekday === 25 && pay5.saturday === 25 && pay5.sunday === 25 && pay5.holiday === 25
+  && (await page.evaluate((k) => window.pointage.ctx.rates.get(k).saturday, `${w5.id}|${typeCh}`)) === null, JSON.stringify(pay5));
 // tous les lieux sont listés ; le tarif de base est rappelé en gris ; tarif propre sur Alpha : 6 h × 42 = 252
 check("fiche : tous les lieux listés", (await page.$$("#ws-sites tbody tr")).length === 3);
 check("fiche : tarif de base rappelé", (await page.$eval(`#ws-sr-${ids.alpha}-weekday`, (el) => el.placeholder)) === "40" && (await page.$eval(`#ws-sr-${ids.usine}-weekday`, (el) => el.placeholder)) === "–");
 await page.type(`#ws-sr-${ids.alpha}-weekday`, "42"); await page.keyboard.press("Tab"); await settle();
-check("tarif par lieu appliqué", (await text("#ws-total")) === "total dû " + eur(264.5), await text("#ws-total"));
+check("tarif par lieu appliqué", (await text("#ws-total")) === "total à facturer " + eur(264.5), await text("#ws-total"));
 check("repère tarif propre", !(await page.$eval(`#ws-sites tr[data-site="${ids.alpha}"] .chip.own`, (el) => el.hidden)) && (await page.$eval(`#ws-sites tr[data-site="${ids.beta}"] .chip.own`, (el) => el.hidden)));
 await shot("05-fiche-ouvrier"); await noLeak("fiche ouvrier");
 await page.click(`#ws-sites tr[data-site="${ids.alpha}"] button.icon-btn`); await settle(); await sleep(100);
-check("retour au tarif de base", (await text("#ws-total")) === "total dû " + eur(252.5) && (await page.evaluate((k) => window.pointage.ctx.siteRates.has(k), `${w5.id}|${ids.alpha}`)) === false, await text("#ws-total"));
+check("retour au tarif de base", (await text("#ws-total")) === "total à facturer " + eur(252.5) && (await page.evaluate((k) => window.pointage.ctx.siteRates.has(k), `${w5.id}|${ids.alpha}`)) === false, await text("#ws-total"));
 // commission : 10 % du total à facturer (240 + 12,50) = 25,25 ; puis 10 % de la seule main-d'œuvre (240) = 24
 await page.click("#ws-cp"); await page.keyboard.type("10"); await page.keyboard.press("Tab"); await settle();
-check("commission sur le total à facturer", (await text("#ws-total")) === "total dû " + eur(277.75), await text("#ws-total"));
+check("commission sur le total à facturer", (await text("#ws-total")) === "total à facturer " + eur(277.75), await text("#ws-total"));
 await page.select("#ws-cb", "labour"); await settle();
-check("commission sur la main-d'œuvre seule", (await text("#ws-total")) === "total dû " + eur(276.5), await text("#ws-total"));
+check("commission sur la main-d'œuvre seule", (await text("#ws-total")) === "total à facturer " + eur(276.5), await text("#ws-total"));
 // commission sur un montant indiqué à la main pour le mois : rien tant qu'il manque, puis 10 % de 1 000 = 100
 check("montant à indiquer : champ masqué tant que la base est automatique", await page.$eval("#ws-ca-field", (el) => el.hidden));
 await page.select("#ws-cb", "custom"); await settle();
 check("montant à indiquer : champ affiché, pas de commission, signalé", !(await page.$eval("#ws-ca-field", (el) => el.hidden))
-  && (await text("#ws-total")) === "total dû " + eur(252.5) && (await page.$("#ws-commission-missing")) !== null, await text("#ws-total"));
+  && (await text("#ws-total")) === "total à facturer " + eur(252.5) && (await page.$("#ws-commission-missing")) !== null, await text("#ws-total"));
 await page.click("#ws-ca"); await page.keyboard.type("1000"); await page.keyboard.press("Tab"); await settle();
-check("commission sur le montant indiqué", (await text("#ws-total")) === "total dû " + eur(352.5) && (await page.$("#ws-commission-missing")) === null
+check("commission sur le montant indiqué", (await text("#ws-total")) === "total à facturer " + eur(352.5) && (await page.$("#ws-commission-missing")) === null
   && (await page.evaluate((id) => { const b = window.pointage.bases.find((x) => x.workerId === id); return b && b.month === "2026-12-01" && b.amount === 1000; }, w5.id)), await text("#ws-total"));
 await shot("05c-fiche-commission-montant"); await noLeak("fiche avec montant de commission");
 await page.$eval("#ws-ca", (el) => { el.value = ""; el.dispatchEvent(new Event("change", { bubbles: true })); }); await settle();
-check("montant retiré : plus de commission", (await text("#ws-total")) === "total dû " + eur(252.5) && (await page.evaluate((id) => !window.pointage.bases.some((x) => x.workerId === id), w5.id)));
+check("montant retiré : plus de commission", (await text("#ws-total")) === "total à facturer " + eur(252.5) && (await page.evaluate((id) => !window.pointage.bases.some((x) => x.workerId === id), w5.id)));
 await page.select("#ws-cb", "labour"); await settle();
 await page.$eval("#ws-cp", (el) => { el.value = "150"; el.dispatchEvent(new Event("change", { bubbles: true })); }); await settle();
 check("commission au-delà de 100 % refusée", (await page.$eval("#ws-cp", (el) => el.value)) === "10" && (await page.evaluate((id) => window.pointage.ctx.workers.get(id).commissionPct, w5.id)) === 10);
 await shot("05b-fiche-commission"); await noLeak("fiche avec commission");
 await page.$eval("#ws-cp", (el) => { el.value = ""; el.dispatchEvent(new Event("change", { bubbles: true })); }); await settle();
-check("commission retirée dans la fiche", (await text("#ws-total")) === "total dû " + eur(252.5), await text("#ws-total"));
+check("commission retirée dans la fiche", (await text("#ws-total")) === "total à facturer " + eur(252.5), await text("#ws-total"));
 await page.click("#ws-close"); await sleep(200);
 check("calendrier rafraîchi après la fiche", await page.$eval("#missing-alert", (el) => el.hidden));
 check("case plus signalée", !(await page.$eval(`#c-${ids.alpha}-${w5.id}-7`, (el) => el.classList.contains("warn"))));
@@ -220,6 +253,13 @@ await page.click("#ws-close"); await sleep(100); await page.click("#group-site")
 await page.click("#tab-parametres"); await page.click("#set-tarifs"); await page.waitForSelector("#rates-table");
 check("matrice à jour", (await page.$eval(`#r-${w5.id}-${typeCh}-weekday`, (el) => el.value)) === "40");
 await shot("05b-parametres-tarifs"); await noLeak("tarifs");
+// même grille pour les tarifs payés aux ouvriers
+await page.click("#rate-kind-pay"); await page.waitForSelector(`#p-${w5.id}-${typeCh}-weekday`);
+check("matrice des tarifs payés", (await page.$eval(`#p-${w5.id}-${typeCh}-weekday`, (el) => el.value)) === "25" && (await page.$(`#r-${w5.id}-${typeCh}-weekday`)) === null && (await page.$("#special-table, #new-special")) === null);
+await page.$eval(`#p-${w5.id}-${typeCh}-saturday`, (el) => { el.value = "31,5"; el.dispatchEvent(new Event("change", { bubbles: true })); }); await settle();
+check("tarif payé modifié dans la matrice", (await page.evaluate((k) => window.pointage.ctx.payRates.get(k).saturday, `${w5.id}|${typeCh}`)) === 31.5);
+await noLeak("tarifs payés");
+await page.click("#rate-kind-bill"); await page.waitForSelector(`#r-${w5.id}-${typeCh}-weekday`);
 await page.click("#fill-rates"); await page.waitForSelector("#confirm-ok"); await page.click("#confirm-ok"); await settle(); await sleep(200);
 const r5 = await page.evaluate((k) => window.pointage.ctx.rates.get(k), `${w5.id}|${typeCh}`);
 check("recopie semaine", r5.saturday === 40 && r5.sunday === 40 && r5.holiday === 40, JSON.stringify(r5));
@@ -381,6 +421,9 @@ await page.click("#month-next"); await page.waitForSelector("#cal");
 await page.click("#tab-jour"); await page.waitForSelector("#day-add"); await ru("jour");
 await page.click("#add-team"); await page.waitForSelector("#team-ok"); await ru("équipe"); await page.keyboard.press("Escape"); await sleep(50);
 await page.click("#tab-frais"); await page.waitForSelector("#exp-form"); await ru("frais");
+await page.click("#tab-paie"); await page.waitForSelector("#pay-table"); await ru("paie");
+await page.click("#pay-table tbody tr"); await page.waitForSelector("#pay-statement"); await ru("paie d'un ouvrier"); await page.click("#pay-back"); await sleep(100);
+await page.click("#tab-parametres"); await page.click("#set-tarifs"); await page.waitForSelector("#rates-table"); await page.click("#rate-kind-pay"); await sleep(100); await ru("tarifs payés"); await page.click("#rate-kind-bill"); await sleep(100);
 await page.click("#tab-releves"); await sleep(100); await page.click("#st-ouvriers"); await page.waitForSelector("#st-workers"); await ru("relevés");
 await page.click(`#st-workers tr[data-id="${w1.id}"]`); await page.waitForSelector("#statement"); await ru("relevé ouvrier"); await shot("18-russe-releve");
 check("russe : jours accordés", /11 рабочих дней|12 рабочих дней|13 рабочих дней/.test(await text("#statement")), (await text("#statement")).slice(0, 200));
@@ -408,7 +451,7 @@ const FAKE = `window.supabase = { createClient(url, key) {
   window.__created = { url, key };
   let session = sessionStorage.getItem("fake-session");
   const db = JSON.parse(sessionStorage.getItem("fake-db") || "null") || { place_types: [{ id: "t-ch", name: "Chantier" }, { id: "t-us", name: "Usine" }],
-    sites: [], workers: [], rates: [], site_rates: [], holidays: [{ day: "2026-12-25", label: "Noël" }], entries: [], expenses: [], commission_bases: [] };
+    sites: [], workers: [], rates: [], site_rates: [], pay_rates: [], holidays: [{ day: "2026-12-25", label: "Noël" }], entries: [], expenses: [], commission_bases: [] };
   const persist = () => sessionStorage.setItem("fake-db", JSON.stringify(db));
   const from = (table) => {
     const st = { op: "select", filters: [], orders: [], range: null };
@@ -509,12 +552,17 @@ await p2.type("#nw-name", "Ouvrier essai"); await p2.click("#nw-submit"); await 
 await noLeak("fiche neuve en ligne", p2);
 await p2.keyboard.type("50"); await p2.keyboard.press("Tab"); await settle2();
 await p2.click("#ws-fm"); await p2.keyboard.type("100"); await p2.keyboard.press("Tab"); await settle2();
+await p2.click("#ws-p-t-ch-weekday"); await p2.keyboard.type("30"); await p2.keyboard.press("Tab"); await settle2();
+const payDb = (await p2.evaluate(() => JSON.parse(sessionStorage.getItem("fake-db")).pay_rates))[0] || {};
+check("en ligne : tarif payé enregistré dans sa table", payDb.type_id === "t-ch" && payDb.weekday === 30 && typeof payDb.worker_id === "string" && !("workerId" in payDb)
+  && (await p2.evaluate(() => JSON.parse(sessionStorage.getItem("fake-db")).rates[0].weekday)) === 50, JSON.stringify(payDb));
 await p2.click("#ws-close"); await sleep(150);
 const o = await p2.evaluate(() => { const a = window.pointage; return { w: a.ref.workers[0].id, s: a.ref.sites[0].id }; });
 await p2.waitForSelector("#add-" + o.s);
 await p2.select("#add-" + o.s, o.w); await p2.waitForSelector(`#c-${o.s}-${o.w}-7`);
 await p2.click(`#c-${o.s}-${o.w}-7`); await p2.keyboard.type("8"); await p2.keyboard.press("Tab"); await settle2();
 check("en ligne : 8 h × 50 + 100 de forfait = 500", (await t2("#kpi-due")) === eur(500), await t2("#kpi-due"));
+check("en ligne : 8 h × 30 payés = 240, marge 260", (await t2("#kpi-pay")) === eur(240) && (await t2("#kpi-margin")) === eur(260), `${await t2("#kpi-pay")} / ${await t2("#kpi-margin")}`);
 const sent = await p2.evaluate(() => JSON.parse(sessionStorage.getItem("fake-db")));
 const e1 = sent.entries[0] || {}, w1b = sent.workers[0] || {}, r1 = sent.rates[0] || {}, s1 = sent.sites[0] || {};
 check("en ligne : colonnes de la table entries", e1.work_date === "2026-12-07" && e1.worker_id === o.w && e1.site_id === o.s && e1.hours === 8 && !("date" in e1) && !("workerId" in e1), JSON.stringify(e1));
@@ -549,14 +597,14 @@ await p2.click("#ws-cp"); await p2.keyboard.type("5"); await p2.keyboard.press("
 await p2.select("#ws-cb", "labour"); await settle2();
 const wDb = (await p2.evaluate(() => JSON.parse(sessionStorage.getItem("fake-db")).workers))[0];
 check("en ligne : commission enregistrée dans ses colonnes", wDb.commission_pct === 5 && wDb.commission_base === "labour" && !("commissionPct" in wDb), JSON.stringify(wDb));
-check("en ligne : total avec commission", (await t2("#ws-total")) === "total dû " + eur(520), await t2("#ws-total"));
+check("en ligne : total avec commission", (await t2("#ws-total")) === "total à facturer " + eur(520), await t2("#ws-total"));
 // montant indiqué : envoyé à la table commission_bases ; 400 + 100 + 5 % de 2 000 = 600
 await p2.select("#ws-cb", "custom"); await settle2();
 await p2.click("#ws-ca"); await p2.keyboard.type("2000"); await p2.keyboard.press("Tab"); await settle2();
 const baseDb = (await p2.evaluate(() => JSON.parse(sessionStorage.getItem("fake-db")).commission_bases))[0] || {};
 check("en ligne : montant de commission enregistré dans ses colonnes", baseDb.worker_id === o.w && baseDb.month === "2026-12-01" && baseDb.amount === 2000 && !("workerId" in baseDb)
   && (await p2.evaluate(() => JSON.parse(sessionStorage.getItem("fake-db")).workers[0].commission_base)) === "custom", JSON.stringify(baseDb));
-check("en ligne : total avec commission sur le montant indiqué", (await t2("#ws-total")) === "total dû " + eur(600), await t2("#ws-total"));
+check("en ligne : total avec commission sur le montant indiqué", (await t2("#ws-total")) === "total à facturer " + eur(600), await t2("#ws-total"));
 await p2.$eval("#ws-ca", (el) => { el.value = ""; el.dispatchEvent(new Event("change", { bubbles: true })); }); await settle2();
 check("en ligne : montant retiré de la base", (await p2.evaluate(() => JSON.parse(sessionStorage.getItem("fake-db")).commission_bases.length)) === 0);
 await p2.select("#ws-cb", "total"); await settle2();
@@ -627,7 +675,7 @@ check("téléphone : bandeau du chantier sur toute la largeur", await p3.$eval("
 // la barre du haut reste visible quand on fait défiler, les onglets restent en bas
 await p3.evaluate(() => window.scrollTo(0, 600)); await sleep(150);
 check("téléphone : barre du haut toujours visible", (await barTop()) === 0, String(await barTop()));
-check("téléphone : onglets fixés en bas", await p3.$eval("#tab-jour", (el) => { const r = el.getBoundingClientRect(); return Math.abs(r.bottom - window.innerHeight) < 2 && r.width > 70; }));
+check("téléphone : onglets fixés en bas", await p3.$eval("#tab-jour", (el) => { const r = el.getBoundingClientRect(); return Math.abs(r.bottom - window.innerHeight) < 2 && r.width > 60; }));
 check("téléphone : en-tête des jours sous la barre", await p3.$eval('#cal thead th.day[data-w="1"]', (el) => Math.abs(el.getBoundingClientRect().top - document.querySelector(".topbar").getBoundingClientRect().bottom) < 2));
 await p3.screenshot({ path: new URL("shots/20-telephone-calendrier.png", import.meta.url).pathname });
 await p3.evaluate(() => window.scrollTo(0, 0));
@@ -665,7 +713,7 @@ check("téléphone : onglets russes sans débordement", await fits(p3));
 await p3.screenshot({ path: new URL("shots/21-telephone-russe.png", import.meta.url).pathname });
 await p3.click("#menu-btn"); await sleep(80); await p3.click("#lang-toggle"); await p3.waitForSelector("#cal");
 // chaque écran tient dans la largeur
-for (const tab of ["jour", "frais", "releves", "parametres"]) {
+for (const tab of ["jour", "frais", "releves", "paie", "parametres"]) {
   await p3.click("#tab-" + tab); await sleep(200);
   check("téléphone : écran « " + tab + " » sans débordement", await fits(p3));
   if ((await leaks(p3)).length) check("téléphone : texte parasite sur " + tab, false, (await leaks(p3)).join(" | "));
@@ -674,7 +722,11 @@ await p3.click("#tab-jour"); await p3.waitForSelector("#day-table");
 check("téléphone : jour en cartes", await p3.$eval("#day-table tbody tr", (el) => getComputedStyle(el).display === "grid" && el.getBoundingClientRect().width <= window.innerWidth));
 await p3.screenshot({ path: new URL("shots/22-telephone-jour.png", import.meta.url).pathname });
 await p3.click("#tab-releves"); await p3.waitForSelector("#st-workers");
-check("téléphone : relevés réduits au nom, aux heures et au total", (await p3.$$eval("#st-workers thead th", (l) => l.filter((el) => el.offsetParent !== null).map((el) => el.textContent))).join("|") === "Ouvrier|Total h|Total dû");
+check("téléphone : relevés réduits au nom, aux heures et au total", (await p3.$$eval("#st-workers thead th", (l) => l.filter((el) => el.offsetParent !== null).map((el) => el.textContent))).join("|") === "Ouvrier|Total h|Total à facturer");
+await p3.click("#tab-paie"); await p3.waitForSelector("#pay-table");
+check("téléphone : paie réduite au nom, au total à payer et à la marge", (await p3.$$eval("#pay-table thead th", (l) => l.filter((el) => el.offsetParent !== null).map((el) => el.textContent))).join("|") === "Ouvrier|Total à payer|Marge");
+check("téléphone : six onglets lisibles, sans chevauchement", await p3.$$eval(".tabs .tab", (l) => l.length === 6 && l.every((el) => el.scrollWidth <= el.clientWidth + 1)));
+await p3.screenshot({ path: new URL("shots/24-telephone-paie.png", import.meta.url).pathname });
 // fiche en plein écran, titre toujours visible
 await p3.click("#tab-calendrier"); await p3.waitForSelector("#cal");
 await p3.evaluate(() => document.querySelector("#cal tr.row button.name-link").click()); await p3.waitForSelector("#worker-sheet"); await sleep(150);
