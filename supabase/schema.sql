@@ -96,13 +96,19 @@ create table if not exists public.expenses (
 );
 create index if not exists expenses_exp_date_idx on public.expenses (exp_date);
 
--- Comptes autorisés : seules les adresses e-mail de cette liste voient et modifient les données.
--- Pour autoriser quelqu'un : Table Editor > acces > Insert row, avec son adresse e-mail,
--- puis créez son compte (Authentication > Users > Add user) avec la même adresse.
+-- Comptes autorisés : seules les personnes de cette liste voient et modifient les données.
+-- Les comptes se créent depuis le site (Paramètres > Comptes) avec un identifiant et un mot de passe :
+-- en interne, l'identifiant devient l'adresse identifiant@<hôte du projet>.
+-- Le tout premier administrateur s'ajoute ici à la main, puis se crée dans Authentication > Users :
+--   insert into public.acces (email, role) values ('vous@exemple.be', 'admin');
 create table if not exists public.acces (
-  email     text primary key,
-  ajoute_le timestamptz not null default now()
+  email       text primary key,
+  ajoute_le   timestamptz not null default now(),
+  role        text not null default 'encodeur' check (role in ('admin', 'encodeur')),
+  identifiant text
 );
+alter table public.acces add column if not exists role text not null default 'encodeur';
+alter table public.acces add column if not exists identifiant text;
 
 -- Vrai si la personne connectée figure dans la liste « acces ».
 create or replace function public.a_acces() returns boolean
@@ -115,16 +121,29 @@ $$;
 revoke all on function public.a_acces() from public, anon;
 grant execute on function public.a_acces() to authenticated;
 
+-- Vrai si la personne connectée est administrateur (elle peut gérer les comptes).
+create or replace function public.est_admin() returns boolean
+language sql stable security definer set search_path = '' as $$
+  select exists (
+    select 1 from public.acces a
+    where lower(a.email) = lower(coalesce(auth.jwt() ->> 'email', '')) and a.role = 'admin'
+  );
+$$;
+revoke all on function public.est_admin() from public, anon;
+grant execute on function public.est_admin() to authenticated;
+
 -- Sécurité.
 -- 1. Droits : seul le rôle « authenticated » (une personne connectée) reçoit des droits sur les tables.
 --    Depuis 2026, Supabase n'expose plus les nouvelles tables automatiquement : ces GRANT sont nécessaires.
 --    Le rôle « anon » (visiteur non connecté) ne reçoit aucun droit.
 -- 2. RLS activé sur chaque table : être connecté ne suffit pas, il faut figurer dans la liste « acces ».
 --    Une personne qui s'inscrirait seule ne verrait donc rien.
--- 3. La table « acces » elle-même n'a aucune règle : elle ne se lit et ne se modifie que depuis Supabase.
+-- 3. La table « acces » elle-même n'a aucune règle : le site ne la lit et ne la modifie jamais directement.
+--    Seule la fonction serveur « comptes » (supabase/functions/comptes), réservée aux administrateurs, y touche.
 -- Désactivez aussi les inscriptions publiques (Authentication > Sign In / Providers > « Allow new users to sign up »).
 alter table public.acces enable row level security;
 revoke all on public.acces from anon, authenticated;
+grant select, insert, update, delete on public.acces to service_role;
 do $$
 declare t text;
 begin
@@ -138,17 +157,6 @@ begin
   end loop;
 end $$;
 
--- Données de départ
+-- Données de départ : deux types de lieu. Aucun jour férié n'est mis par défaut :
+-- ils s'ajoutent dans le site (Paramètres > Jours fériés), un par un ou d'un clic pour les jours légaux belges.
 insert into public.place_types (name) values ('Chantier'), ('Usine') on conflict (name) do nothing;
-
-insert into public.holidays (day, label) values
-  ('2026-01-01','Nouvel An'), ('2026-04-06','Lundi de Pâques'), ('2026-05-01','Fête du Travail'), ('2026-05-14','Ascension'),
-  ('2026-05-25','Lundi de Pentecôte'), ('2026-07-21','Fête nationale'), ('2026-08-15','Assomption'), ('2026-11-01','Toussaint'),
-  ('2026-11-11','Armistice'), ('2026-12-25','Noël'),
-  ('2027-01-01','Nouvel An'), ('2027-03-29','Lundi de Pâques'), ('2027-05-01','Fête du Travail'), ('2027-05-06','Ascension'),
-  ('2027-05-17','Lundi de Pentecôte'), ('2027-07-21','Fête nationale'), ('2027-08-15','Assomption'), ('2027-11-01','Toussaint'),
-  ('2027-11-11','Armistice'), ('2027-12-25','Noël'),
-  ('2028-01-01','Nouvel An'), ('2028-04-17','Lundi de Pâques'), ('2028-05-01','Fête du Travail'), ('2028-05-25','Ascension'),
-  ('2028-06-05','Lundi de Pentecôte'), ('2028-07-21','Fête nationale'), ('2028-08-15','Assomption'), ('2028-11-01','Toussaint'),
-  ('2028-11-11','Armistice'), ('2028-12-25','Noël')
-on conflict (day) do nothing;

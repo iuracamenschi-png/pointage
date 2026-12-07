@@ -54,13 +54,16 @@ Ni logo ni nom de société : la barre affiche seulement « Pointage ».
 
 1. Créez un projet sur supabase.com, dans une **région de l'Union européenne**.
 2. `SQL Editor` > `New query` : collez tout le contenu de `supabase/schema.sql`, puis `Run`.
-   Le script crée les tables, les droits, les règles de sécurité, les types « Chantier » et « Usine »
-   et les jours fériés légaux belges 2026 à 2028.
-3. `Table Editor` > `acces` > `Insert row` : ajoutez l'adresse e-mail de chaque personne autorisée.
-   Sans cette ligne, un compte connecté ne voit rien et ne peut rien écrire.
-4. `Authentication` > `Users` > `Add user` : créez le compte de chaque personne (même e-mail, mot de passe, « Auto Confirm User »).
-5. `Authentication` > `Sign In / Providers` : désactivez « Allow new users to sign up ».
+   Le script crée les tables, les droits, les règles de sécurité et les types « Chantier » et « Usine ».
+   Aucun jour férié n'est mis par défaut : ils s'ajoutent dans le site (Paramètres > Jours fériés).
+3. Premier administrateur : dans `SQL Editor`, `insert into public.acces (email, role) values ('vous@exemple.be', 'admin');`
+   puis `Authentication` > `Users` > `Add user` avec la même adresse, un mot de passe et « Auto Confirm User ».
+4. `Authentication` > `Sign In / Providers` : désactivez « Allow new users to sign up ».
+5. Déployez la fonction serveur `supabase/functions/comptes` (Edge Functions, sans vérification JWT intégrée :
+   la fonction vérifie elle-même le jeton et le rôle). Avec la CLI : `supabase functions deploy comptes --no-verify-jwt`.
 6. `Project Settings` > `API Keys` : notez l'adresse du projet et la clé **publishable** (`sb_publishable_…`).
+
+Les autres comptes se créent ensuite **dans le site** : Paramètres > Comptes, avec un identifiant et un mot de passe.
 
 ### 2. Configuration du site
 
@@ -84,8 +87,11 @@ Le site a besoin d'être servi en HTTPS par un serveur : ouvrir `index.html` par
 - Les données ne sont lisibles et modifiables que par un compte connecté **et** inscrit dans la table `acces` :
   droits SQL accordés au seul rôle `authenticated`, RLS activé sur toutes les tables avec la règle « comptes autorisés »,
   aucun droit pour le rôle `anon`. Une personne qui s'inscrirait seule ne verrait rien.
-- La table `acces` ne se lit et ne se modifie que depuis Supabase, jamais depuis le site.
-- Tous les comptes autorisés ont les mêmes droits : ils voient les heures, les tarifs et les montants.
+- La table `acces` n'est jamais lue ni modifiée directement par le site. Seule la fonction serveur `comptes`,
+  réservée aux administrateurs, y touche : elle crée les comptes avec la clé secrète, qui ne quitte pas Supabase.
+- Un compte créé depuis le site a un identifiant, pas d'e-mail : en interne il devient `identifiant@<hôte du projet>`,
+  adresse à laquelle rien n'est jamais envoyé. Mot de passe oublié : un administrateur en redonne un (Paramètres > Comptes).
+- Deux rôles : **encodeur** (saisit et consulte tout : heures, tarifs, montants) et **administrateur** (gère en plus les comptes).
 - Le conseiller de sécurité Supabase signale deux points voulus : `acces` sans règle RLS (elle est fermée exprès)
   et la fonction `a_acces()` appelable par un compte connecté (elle ne renvoie que « oui » ou « non » pour ce compte).
 - La clé publishable est publique par conception. La protection vient du login et des règles ci-dessus.
@@ -121,5 +127,6 @@ js/ui.js              outils d'interface
 js/views/             un fichier par écran, plus les fiches (worker.js, site.js, rategrid.js) et la création rapide (create.js)
 js/vendor/supabase.js bibliothèque supabase-js 2.119.2 (copie locale)
 supabase/schema.sql   tables, droits, règles RLS, données de départ
+supabase/functions/comptes/index.ts   fonction serveur : création et gestion des comptes
 tests/                tests automatiques
 ```

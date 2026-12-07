@@ -186,7 +186,7 @@ function renderShell() {
     h("button", { type: "button", class: "icon-btn", id: "month-next", "aria-label": "Mois suivant", onclick: () => app.setMonth(app.year, app.month + 1) }, "›"));
   const account = demo
     ? h("span", { class: "pill demo" }, "Démo")
-    : h("span", { class: "account" }, h("span", { class: "muted" }, app.user ? app.user.email : ""),
+    : h("span", { class: "account" }, h("span", { class: "muted", id: "account-name" }, app.user ? app.user.name || app.user.email : ""),
       h("button", { type: "button", class: "btn ghost small", id: "sign-out", onclick: signOut }, "Déconnexion"));
   const main = h("main", { class: "view", id: "view" });
   fill(root,
@@ -211,7 +211,7 @@ async function signOut() {
 }
 
 function renderLogin(message) {
-  const email = h("input", { type: "email", id: "login-email", autocomplete: "username", required: true });
+  const email = h("input", { type: "text", id: "login-email", autocomplete: "username", autocapitalize: "none", spellcheck: "false", required: true });
   const password = h("input", { type: "password", id: "login-password", autocomplete: "current-password", required: true });
   const error = h("p", { class: "alert bad", id: "login-error", hidden: !message }, message || "");
   const button = h("button", { type: "submit", class: "btn primary", id: "login-submit" }, "Se connecter");
@@ -231,7 +231,7 @@ function renderLogin(message) {
   } },
   h("h1", null, h("span", { class: "brand-name" }, "Pointage")),
   h("p", { class: "muted" }, "Connectez-vous avec le compte que le responsable vous a créé."),
-  h("div", { class: "field" }, h("label", { for: "login-email" }, "E-mail"), email),
+  h("div", { class: "field" }, h("label", { for: "login-email" }, "Identifiant ou e-mail"), email),
   h("div", { class: "field" }, h("label", { for: "login-password" }, "Mot de passe"), password),
   error, h("div", { class: "form-row" }, button, langButton(() => renderLogin())));
   fill(root, h("div", { class: "login-wrap" }, form));
@@ -258,6 +258,7 @@ async function start() {
   if (!(await app.store.checkAccess())) {
     throw new Error("Ce compte n'est pas autorisé à voir les données. Demandez au responsable d'ajouter votre adresse e-mail à la liste des comptes autorisés.");
   }
+  app.isAdmin = await app.store.isAdmin();
   await app.loadRef();
   // Mode démo, tout premier passage : un jeu d'exemple pour voir le site fonctionner.
   if (app.store.mode === "demo" && !app.ref.workers.length && !app.ref.sites.length) {

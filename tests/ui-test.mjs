@@ -236,6 +236,12 @@ const labourAll = await page.evaluate(() => window.pointage.summary.totals.labou
 check("coût des lieux", Math.abs(siteTotal - (labourAll + 312.4)) < 0.005, `${siteTotal} vs ${labourAll + 312.4}`);
 await shot("09-releves-lieux"); await noLeak("relevés lieux");
 
+// Aucun jour férié par défaut : ils s'ajoutent d'un clic dans les paramètres
+await page.click("#tab-parametres"); await page.click("#set-feries"); await page.waitForSelector("#add-legal");
+check("aucun jour férié par défaut", (await page.evaluate(() => window.pointage.ref.holidays.length)) === 0);
+await page.click("#add-legal"); await settle(); await sleep(200);
+check("jours fériés légaux ajoutés d'un clic", (await page.evaluate(() => window.pointage.ref.holidays.length)) === 10);
+
 // --- 7. Jour férié : le 25/12 passe au tarif férié
 await page.click("#tab-calendrier"); await page.waitForSelector("#cal");
 const c25 = `#c-${ids.alpha}-${ids.w1}-25`;
@@ -302,7 +308,7 @@ check("russe : jours accordés", /11 рабочих дней|12 рабочих �
 await page.click("#st-back"); await page.click("#st-lieux"); await page.waitForSelector("#st-sites"); await ru("relevés lieux");
 await page.click(`#st-sites tr[data-id="${ids.alpha}"]`); await sleep(100); await ru("coûts d'un lieu"); await page.click("#st-back");
 await page.click("#tab-parametres");
-for (const tab of ["ouvriers", "lieux", "tarifs", "feries", "donnees"]) { await page.click("#set-" + tab); await sleep(80); await ru("paramètres " + tab); }
+for (const tab of ["ouvriers", "lieux", "tarifs", "feries", "comptes", "donnees"]) { await page.click("#set-" + tab); await sleep(80); await ru("paramètres " + tab); }
 await page.click("#set-tarifs"); await sleep(50); await page.click("#fill-rates"); await sleep(100);
 if (await page.$("#confirm-ok")) { await ru("confirmation"); await page.keyboard.press("Escape"); await sleep(50); }
 await page.click("#lang-toggle"); await sleep(100);
@@ -350,10 +356,32 @@ const FAKE = `window.supabase = { createClient(url, key) {
       then: (res, rej) => Promise.resolve().then(run).then(res, rej) };
     return b;
   };
-  return { from, rpc: async (name) => (session ? { data: !sessionStorage.getItem("fake-denied"), error: null } : { data: null, error: { message: "JWT expired" } }), auth: {
+  const comptes = () => (db.__comptes || (db.__comptes = []));
+  const hote = new URL(url).host;
+  const rpc = async (name) => {
+    if (!session) return { data: null, error: { message: "JWT expired" } };
+    if (name === "est_admin") return { data: !comptes().some((c) => c.email === session && c.role !== "admin"), error: null };
+    return { data: !sessionStorage.getItem("fake-denied"), error: null };
+  };
+  const invoke = async (name, opts) => {
+    const b = opts.body;
+    if (!session) return { data: { ok: false, erreur: "Connexion requise." }, error: null };
+    if (b.action === "lister") return { data: { ok: true, comptes: [
+      { email: "encodeur@exemple.be", identifiant: null, role: "admin", compteCree: true, derniereConnexion: null, moi: session === "encodeur@exemple.be" },
+      ...comptes().map((c) => ({ email: c.email, identifiant: c.identifiant, role: c.role, compteCree: true, derniereConnexion: null, moi: c.email === session })) ] }, error: null };
+    if (b.action === "creer") {
+      if (comptes().some((c) => c.identifiant === b.identifiant)) return { data: { ok: false, erreur: "Cet identifiant existe déjà." }, error: null };
+      comptes().push({ email: b.identifiant + "@" + hote, identifiant: b.identifiant, role: b.role, motDePasse: b.motDePasse }); persist();
+      return { data: { ok: true, identifiant: b.identifiant }, error: null };
+    }
+    if (b.action === "supprimer") { db.__comptes = comptes().filter((c) => c.email !== b.email); persist(); return { data: { ok: true }, error: null }; }
+    return { data: { ok: true }, error: null };
+  };
+  return { from, rpc, functions: { invoke }, auth: {
     getSession: async () => ({ data: { session: session ? { user: { email: session } } : null } }),
     signInWithPassword: async ({ email, password }) => {
-      if (password !== "essai-local-123") return { data: {}, error: { message: "Invalid login credentials" } };
+      const connu = comptes().some((c) => c.email === email && c.motDePasse === password);
+      if (!connu && (password !== "essai-local-123" || email.endsWith("@" + hote))) return { data: {}, error: { message: "Invalid login credentials" } };
       session = email; sessionStorage.setItem("fake-session", email); return { data: { user: { email } }, error: null };
     },
     signOut: async () => { session = null; sessionStorage.removeItem("fake-session"); return { error: null }; } } };
@@ -383,7 +411,7 @@ check("en ligne : écran de connexion", (await p2.$("#demo-bar")) === null && (a
 await noLeak("connexion", p2);
 await p2.type("#login-email", "encodeur@exemple.be"); await p2.type("#login-password", "mauvais"); await p2.click("#login-submit");
 await p2.waitForFunction(() => !document.getElementById("login-error").hidden);
-check("en ligne : mauvais mot de passe refusé", (await t2("#login-error")) === "E-mail ou mot de passe incorrect.", await t2("#login-error"));
+check("en ligne : mauvais mot de passe refusé", (await t2("#login-error")) === "Identifiant ou mot de passe incorrect.", await t2("#login-error"));
 await p2.$eval("#login-password", (el) => { el.value = ""; }); await p2.type("#login-password", "essai-local-123"); await p2.click("#login-submit");
 await p2.waitForSelector("#tab-calendrier");
 await p2.evaluate(() => window.pointage.setMonth(2026, 12)); await sleep(100);
@@ -412,6 +440,25 @@ await p2.evaluate(() => window.pointage.setMonth(2026, 12)); await p2.waitForSel
 check("en ligne : session et données gardées après rechargement", (await t2("#kpi-due")) === eur(500));
 await noLeak("calendrier en ligne", p2);
 await p2.screenshot({ path: new URL("shots/15-en-ligne.png", import.meta.url).pathname });
+// comptes : un administrateur crée un compte avec identifiant et mot de passe ; la personne se connecte avec
+await p2.click("#tab-parametres"); await p2.click("#set-comptes"); await p2.waitForSelector("#accounts-table");
+check("comptes : l'administrateur se voit dans la liste", (await t2("#accounts-table")).includes("encodeur@exemple.be") && (await t2("#accounts-table")).includes("Vous"));
+await p2.type("#acc-id", "Sergey"); await p2.type("#acc-pw", "court"); await p2.click("#acc-submit"); await sleep(150);
+check("comptes : mot de passe trop court refusé", (await p2.$('#accounts-table tr[data-id="sergey"]')) === null);
+await p2.$eval("#acc-pw", (el) => { el.value = ""; }); await p2.type("#acc-pw", "essai-compte-123"); await p2.click("#acc-submit");
+await p2.waitForSelector('#accounts-table tr[data-id="sergey"]');
+check("comptes : compte créé avec le rôle encodeur", (await t2('#accounts-table tr[data-id="sergey"]')).includes("Encodeur"));
+await noLeak("comptes", p2); await p2.screenshot({ path: new URL("shots/19-comptes.png", import.meta.url).pathname });
+await p2.click("#sign-out"); await p2.waitForSelector("#login-email");
+await p2.type("#login-email", "Sergey"); await p2.type("#login-password", "essai-compte-123"); await p2.click("#login-submit");
+await p2.waitForSelector("#tab-calendrier");
+check("comptes : connexion par identifiant", (await t2("#account-name")) === "sergey", await t2("#account-name"));
+check("comptes : l'encodeur voit les données", (await p2.evaluate(() => window.pointage.ref.workers.length)) === 1);
+await p2.click("#tab-parametres"); await p2.click("#set-comptes"); await sleep(150);
+check("comptes : gestion réservée aux administrateurs", (await t2("#view")).includes("Seul un administrateur") && (await p2.$("#acc-id")) === null);
+await p2.click("#sign-out"); await p2.waitForSelector("#login-email");
+await p2.type("#login-email", "encodeur@exemple.be"); await p2.type("#login-password", "essai-local-123"); await p2.click("#login-submit");
+await p2.waitForSelector("#tab-calendrier");
 await p2.click("#sign-out"); await p2.waitForSelector("#login-email");
 check("en ligne : déconnexion", (await p2.$("#tab-calendrier")) === null);
 // base sans droits (schema.sql pas exécuté) : message clair au lieu d'un écran figé, puis reprise

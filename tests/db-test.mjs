@@ -12,7 +12,7 @@ const calc = await import(SITE + "/js/calc.js");
 
 const db = new PGlite();
 await db.exec(`
-  create role anon nologin; create role authenticated nologin;
+  create role anon nologin; create role authenticated nologin; create role service_role nologin;
   create schema auth;
   create function auth.uid() returns uuid language sql stable as $$ select null::uuid $$;
   create function auth.jwt() returns jsonb language sql stable as $$ select coalesce(nullif(current_setting('request.jwt.claims', true), ''), '{}')::jsonb $$;
@@ -85,10 +85,16 @@ ok("compte autorisé reconnu, sans tenir compte des majuscules");
 // 2. Données de départ
 let ref = await store.loadRef();
 assert.deepEqual(ref.types.map((t) => t.name).sort(), ["Chantier", "Usine"]);
-assert.equal(ref.holidays.length, 30);
-const fromCalc = [2026, 2027, 2028].flatMap(calc.belgianHolidays).map((h) => h.day).sort();
-assert.deepEqual(ref.holidays.map((h) => h.day).sort(), fromCalc);
-ok("types et 30 jours fériés 2026-2028, identiques au calcul du site");
+assert.equal(ref.holidays.length, 0);
+ok("deux types de lieu, aucun jour férié par défaut");
+assert.equal(await store.isAdmin(), false);
+await db.exec(`reset role; update public.acces set role = 'admin' where email = 'autorise@exemple.be'`);
+await as("autorise@exemple.be");
+assert.equal(await store.isAdmin(), true);
+await as("intrus@exemple.be");
+assert.equal(await store.isAdmin(), false);
+await as("autorise@exemple.be");
+ok("rôle administrateur reconnu, refusé aux autres");
 
 // 3. Même jeu d'exemple dans le mode démo et dans la base : mêmes totaux au centime
 const local = new LocalStore();

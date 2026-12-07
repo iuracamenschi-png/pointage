@@ -1,12 +1,12 @@
 // Paramètres : ouvriers, lieux, tarifs, jours fériés, données.
-import { T, tr } from "../i18n.js";
+import { T, tr, locale } from "../i18n.js";
 import { DAY_LABELS, DAY_TYPES, belgianHolidays, priceEntry } from "../calc.js";
-import { h, fmtEur, fmtDate, fmtField, readMoney, toast, select, byName, exportText, toCsv, framed } from "../ui.js";
+import { h, fill, fmtEur, fmtDate, fmtField, readMoney, toast, select, byName, exportText, toCsv, framed, openModal } from "../ui.js";
 import { uuid } from "../store.js";
 import { openWorkerSheet } from "./worker.js";
 import { openSiteSheet } from "./site.js";
 
-const TABS = [["ouvriers", "Ouvriers"], ["lieux", "Lieux"], ["tarifs", "Tarifs"], ["feries", "Jours fériés"], ["donnees", "Données"]];
+const TABS = [["ouvriers", "Ouvriers"], ["lieux", "Lieux"], ["tarifs", "Tarifs"], ["feries", "Jours fériés"], ["comptes", "Comptes"], ["donnees", "Données"]];
 
 export function renderSettings(app, root) {
   const ui = app.ui.settings || (app.ui.settings = {});
@@ -14,7 +14,7 @@ export function renderSettings(app, root) {
   root.append(h("div", { class: "toolbar" }, h("h1", null, "Paramètres"),
     h("div", { class: "segmented", role: "group", "aria-label": "Rubriques" }, TABS.map(([id, label]) =>
       h("button", { type: "button", class: "seg" + (ui.tab === id ? " active" : ""), id: "set-" + id, onclick: () => { ui.tab = id; app.render(); } }, label)))));
-  ({ ouvriers: workersTab, lieux: sitesTab, tarifs: ratesTab, feries: holidaysTab, donnees: dataTab })[ui.tab]();
+  ({ ouvriers: workersTab, lieux: sitesTab, tarifs: ratesTab, feries: holidaysTab, comptes: accountsTab, donnees: dataTab })[ui.tab]();
 
   async function save(name, row, { rerender = false } = {}) {
     try { await app.saveRef(name, row); if (rerender) app.render(); return true; }
@@ -275,6 +275,103 @@ export function renderSettings(app, root) {
         h("button", { type: "submit", class: "btn primary" }, "Ajouter"))));
   }
 
+  // ---------------------------------------------------------------- comptes
+  function accountsTab() {
+    if (app.store.mode === "demo") {
+      root.append(h("div", { class: "empty" }, h("p", null, "Les comptes se gèrent sur le site en ligne : la démo fonctionne sans connexion.")));
+      return;
+    }
+    if (!app.isAdmin) {
+      root.append(h("div", { class: "empty" }, h("p", null, "Seul un administrateur peut créer ou supprimer des comptes.")));
+      return;
+    }
+    const ROLES = [{ value: "encodeur", label: "Encodeur" }, { value: "admin", label: "Administrateur" }];
+    const roleLabel = (r) => (r === "admin" ? "Administrateur" : "Encodeur");
+    /** Champ mot de passe avec sa case « Afficher ». */
+    const passwordField = (id) => {
+      const input = h("input", { type: "password", id, required: true, minlength: "8", autocomplete: "new-password" });
+      const show = h("input", { type: "checkbox", id: id + "-show", onchange: () => { input.type = show.checked ? "text" : "password"; } });
+      return { input, toggle: h("label", { class: "check", for: id + "-show" }, show, h("span", null, "Afficher")) };
+    };
+    const when = (iso) => (iso ? new Intl.DateTimeFormat(locale(), { dateStyle: "short", timeStyle: "short" }).format(new Date(iso)) : tr("Jamais"));
+    const zone = h("div", { id: "accounts-zone" }, h("p", { class: "loading" }, "Chargement…"));
+
+    async function load() {
+      let comptes;
+      try { comptes = (await app.store.comptes("lister")).comptes; }
+      catch (err) { fill(zone, h("p", { class: "alert bad", id: "accounts-error" }, err.message)); return; }
+      fill(zone, h("div", { class: "table-scroll" }, h("table", { class: "list", id: "accounts-table" },
+        h("thead", null, h("tr", null, h("th", null, "Identifiant"), h("th", null, "Rôle"), h("th", null, "Dernière connexion"), h("th", null, ""))),
+        h("tbody", null, comptes.map((c) => h("tr", { dataset: { id: c.identifiant || c.email } },
+          h("th", { scope: "row" }, c.identifiant || c.email, c.moi ? h("span", { class: "chip own" }, "Vous") : null,
+            c.compteCree ? null : h("span", { class: "chip warn" }, "Autorisé, compte pas encore créé")),
+          h("td", null, roleLabel(c.role)),
+          h("td", null, when(c.derniereConnexion)),
+          h("td", { class: "actions" },
+            c.compteCree ? h("button", { type: "button", class: "btn ghost small", onclick: () => passwordDialog(c) }, "Changer le mot de passe") : null,
+            c.moi ? null : h("button", { type: "button", class: "btn ghost small", onclick: () => changeRole(c) }, c.role === "admin" ? "Passer encodeur" : "Passer administrateur"),
+            c.moi ? null : h("button", { type: "button", class: "icon-btn", title: "Supprimer ce compte", "aria-label": T`Supprimer le compte ${c.identifiant || c.email}`, onclick: () => removeAccount(c) }, "×"))))))));
+    }
+    function passwordDialog(c) {
+      const pw = passwordField("acc-newpw");
+      openModal({
+        title: T`Nouveau mot de passe pour ${c.identifiant || c.email}`,
+        body: h("div", { class: "sheet" }, h("div", { class: "field" }, h("label", { for: "acc-newpw" }, "Nouveau mot de passe (8 caractères au moins)"), pw.input), pw.toggle),
+        actions: [
+          { label: "Annuler", onClick: (close) => close() },
+          { label: "Changer le mot de passe", kind: "primary", id: "acc-newpw-ok", onClick: async (close) => {
+            if (pw.input.value.length < 8) { toast("Le mot de passe doit compter au moins 8 caractères.", "error"); return; }
+            try { await app.store.comptes("mot-de-passe", { email: c.email, motDePasse: pw.input.value }); close(); toast("Mot de passe changé."); }
+            catch (err) { toast(err.message, "error"); }
+          } },
+        ],
+      });
+    }
+    async function changeRole(c) {
+      try { await app.store.comptes("role", { email: c.email, role: c.role === "admin" ? "encodeur" : "admin" }); await load(); }
+      catch (err) { toast(err.message, "error"); }
+    }
+    async function removeAccount(c) {
+      const ok = await app.confirm(T`Supprimer le compte ${c.identifiant || c.email} ? Cette personne ne pourra plus se connecter. Les heures déjà encodées restent.`,
+        { title: "Supprimer un compte", okLabel: "Supprimer", danger: true });
+      if (!ok) return;
+      try { await app.store.comptes("supprimer", { email: c.email }); toast("Compte supprimé."); }
+      catch (err) { toast(err.message, "error"); }
+      await load();
+    }
+
+    const idIn = h("input", { type: "text", id: "acc-id", required: true, maxlength: "30", autocomplete: "off", autocapitalize: "none", spellcheck: "false", placeholder: "prenom.nom" });
+    const pw = passwordField("acc-pw");
+    const roleSel = select({ id: "acc-role", value: "encodeur" }, ROLES);
+    root.append(
+      h("p", { class: "muted hint" }, "Créez ici le compte de chaque personne qui utilise le site : un identifiant et un mot de passe, sans adresse e-mail. Un encodeur saisit et consulte tout ; un administrateur peut en plus gérer les comptes."),
+      zone,
+      h("form", { class: "add-form", id: "new-account", onsubmit: async (ev) => {
+        ev.preventDefault();
+        const identifiant = idIn.value.trim().toLowerCase();
+        if (!/^[a-z0-9][a-z0-9._-]{2,29}$/.test(identifiant)) { toast("Identifiant non valide : 3 à 30 caractères, lettres sans accent, chiffres, point ou tiret.", "error"); idIn.focus(); return; }
+        if (pw.input.value.length < 8) { toast("Le mot de passe doit compter au moins 8 caractères.", "error"); pw.input.focus(); return; }
+        const button = document.getElementById("acc-submit");
+        button.disabled = true;
+        try {
+          await app.store.comptes("creer", { identifiant, motDePasse: pw.input.value, role: roleSel.value });
+          toast(T`Compte ${identifiant} créé. Transmettez-lui son identifiant et son mot de passe.`);
+          idIn.value = ""; pw.input.value = "";
+          await load();
+        } catch (err) { toast(err.message, "error"); }
+        button.disabled = false;
+      } },
+      h("h2", null, "Créer un compte"),
+      h("div", { class: "form-row" },
+        h("div", { class: "field" }, h("label", { for: "acc-id" }, "Identifiant"), idIn),
+        h("div", { class: "field" }, h("label", { for: "acc-pw" }, "Mot de passe (8 caractères au moins)"), pw.input),
+        pw.toggle,
+        h("div", { class: "field" }, h("label", { for: "acc-role" }, "Rôle"), roleSel),
+        h("button", { type: "submit", class: "btn primary", id: "acc-submit" }, "Créer le compte")),
+      h("p", { class: "muted hint" }, "La personne se connecte ensuite sur la page d'accueil avec cet identifiant et ce mot de passe.")));
+    load();
+  }
+
   // ---------------------------------------------------------------- données
   function dataTab() {
     const demo = app.store.mode === "demo";
@@ -297,8 +394,8 @@ export function renderSettings(app, root) {
     if (!demo) {
       root.append(h("section", { class: "panel" },
         h("h2", null, "Compte"),
-        h("p", null, "Connecté : ", h("strong", null, app.user ? app.user.email : "")),
-        h("p", { class: "muted hint" }, "Les données sont enregistrées en ligne, dans la base Supabase de l'entreprise. Les comptes se créent dans Supabase (Authentication > Users).")));
+        h("p", null, "Connecté : ", h("strong", null, app.user ? app.user.name || app.user.email : "")),
+        h("p", { class: "muted hint" }, "Les données sont enregistrées en ligne, dans la base Supabase de l'entreprise. Les comptes se créent dans l'onglet Comptes.")));
       return;
     }
 

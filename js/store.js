@@ -1,5 +1,5 @@
 // Accès aux données : Supabase si js/config.js est rempli, sinon mode démo (localStorage).
-import { belgianHolidays, ymd } from "./calc.js";
+import { ymd } from "./calc.js";
 
 const TABLES = {
   types: { table: "place_types", key: ["id"], cols: { id: "id", name: "name" } },
@@ -37,7 +37,7 @@ const friendly = (msg) => {
   if (/does not exist|could not find the (table|function)|schema cache/i.test(m)) return "Tables introuvables dans la base : exécutez supabase/schema.sql dans Supabase.";
   if (/permission denied for (table|relation|schema)/i.test(m)) return "Accès refusé par la base : les droits ne sont pas en place. Relancez supabase/schema.sql dans Supabase.";
   if (/row-level security|permission denied|JWT/i.test(m)) return "Accès refusé : reconnectez-vous.";
-  if (/Failed to fetch|NetworkError/i.test(m)) return "Connexion impossible : vérifiez le réseau.";
+  if (/Failed to fetch|Failed to send|NetworkError/i.test(m)) return "Connexion impossible : vérifiez le réseau.";
   return m || "Erreur inconnue.";
 };
 
@@ -55,13 +55,14 @@ class LocalStore {
     } catch (e) { /* stockage indisponible : on garde tout en mémoire */ }
     if (!this.db.types.length) {
       this.db.types = [{ id: uuid(), name: "Chantier" }, { id: uuid(), name: "Usine" }];
-      this.db.holidays = [2026, 2027, 2028].flatMap(belgianHolidays);
       this.persist();
     }
   }
   persist() { try { localStorage.setItem(LS_KEY, JSON.stringify(this.db)); } catch (e) { /* ignoré */ } }
   async currentUser() { return { email: "démo" }; }
   async checkAccess() { return true; }
+  async isAdmin() { return false; }
+  async comptes() { throw new Error("Les comptes se gèrent sur le site en ligne."); }
   async signIn() { return { email: "démo" }; }
   async signOut() {}
   async loadRef() { return Object.fromEntries(REF.map((n) => [n, this.db[n].map((r) => ({ ...r }))])); }
@@ -97,11 +98,10 @@ class LocalStore {
   exportJson() { return JSON.stringify(this.db, null, 1); }
   importJson(text) { this.db = { ...emptyDb(), ...JSON.parse(text) }; this.persist(); }
   clear() { this.db = emptyDb(); try { localStorage.removeItem(LS_KEY); } catch (e) { /* ignoré */ } }
-  /** Vide tout et remet les types de lieu et les jours fériés de départ. */
+  /** Vide tout et remet les types de lieu de départ. Aucun jour férié n'est mis par défaut. */
   reset() {
     this.clear();
     this.db.types = [{ id: uuid(), name: "Chantier" }, { id: uuid(), name: "Usine" }];
-    this.db.holidays = [2026, 2027, 2028].flatMap(belgianHolidays);
     this.persist();
   }
   /** Jeu d'exemple fictif pour essayer le site. */
@@ -125,7 +125,6 @@ class LocalStore {
       { workerId: w, typeId: T.ch, weekday: grid[i][0], saturday: grid[i][1], sunday: grid[i][2], holiday: grid[i][3] },
       { workerId: w, typeId: T.us, weekday: grid[i][4], saturday: grid[i][5], sunday: grid[i][6], holiday: grid[i][7] }]);
     this.db.siteRates = [{ workerId: W[0], siteId: S.b, weekday: 50, saturday: null, sunday: null, holiday: null }];
-    this.db.holidays = [2026, 2027, 2028].flatMap(belgianHolidays);
     const plan = [[W[0], S.a, 8], [W[1], S.a, 8], [W[2], S.b, 8], [W[3], S.b, 7.5]];
     for (let d = 1; d <= 12; d++) {
       const date = ymd(year, month, d);
@@ -153,15 +152,34 @@ class LocalStore {
 
 // ------------------------------------------------------------------ Supabase
 class SupaStore {
-  constructor(client) { this.mode = "supabase"; this.c = client; }
+  constructor(client, host) { this.mode = "supabase"; this.c = client; this.host = host; }
+  /** Un identifiant sans « @ » devient, en interne, l'adresse identifiant@<hôte du projet>. */
+  toEmail(identifier) { const v = String(identifier || "").trim(); return v.includes("@") ? v : `${v.toLowerCase()}@${this.host}`; }
+  /** Nom affiché : l'identifiant pour un compte créé depuis le site, l'e-mail sinon. */
+  describe(email) {
+    const e = String(email || "");
+    return { email: e, name: e.toLowerCase().endsWith("@" + this.host) ? e.slice(0, e.indexOf("@")) : e };
+  }
   async currentUser() {
     const { data } = await this.c.auth.getSession();
-    return data && data.session ? { email: data.session.user.email } : null;
+    return data && data.session ? this.describe(data.session.user.email) : null;
   }
-  async signIn(email, password) {
-    const { data, error } = await this.c.auth.signInWithPassword({ email, password });
-    if (error) throw new Error(/Invalid login/i.test(error.message) ? "E-mail ou mot de passe incorrect." : friendly(error.message));
-    return { email: data.user.email };
+  async signIn(identifier, password) {
+    const { data, error } = await this.c.auth.signInWithPassword({ email: this.toEmail(identifier), password });
+    if (error) throw new Error(/Invalid login/i.test(error.message) ? "Identifiant ou mot de passe incorrect." : friendly(error.message));
+    return this.describe(data.user.email);
+  }
+  /** Vrai si le compte connecté peut gérer les comptes. */
+  async isAdmin() {
+    const { data, error } = await this.c.rpc("est_admin");
+    return !error && data === true;
+  }
+  /** Appelle la fonction serveur « comptes » (liste, création, mot de passe, rôle, suppression). */
+  async comptes(action, payload = {}) {
+    const { data, error } = await this.c.functions.invoke("comptes", { body: { action, ...payload } });
+    if (error) throw new Error(friendly(error.message));
+    if (!data || data.ok !== true) throw new Error((data && data.erreur) || "Erreur inconnue.");
+    return data;
   }
   async signOut() { await this.c.auth.signOut(); }
   /** Vrai si le compte connecté figure dans la liste des comptes autorisés (table « acces »). */
@@ -227,7 +245,7 @@ export async function createStore() {
   if (cfg.supabaseUrl && key) {
     if (/^sb_secret_|service_role/i.test(key)) throw new Error("js/config.js contient une clé secrète. Utilisez la clé « publishable ».");
     await loadScript(new URL("./vendor/supabase.js", import.meta.url).href);
-    return new SupaStore(globalThis.supabase.createClient(cfg.supabaseUrl, key));
+    return new SupaStore(globalThis.supabase.createClient(cfg.supabaseUrl, key), new URL(cfg.supabaseUrl).host);
   }
   return new LocalStore();
 }
