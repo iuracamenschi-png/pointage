@@ -8,7 +8,7 @@ process.on("exit", () => server.kill());
 await new Promise((ok, ko) => { server.stdout.once("data", ok); server.stderr.once("data", (d) => ko(new Error("serveur de test : " + d))); });
 mkdirSync(new URL("shots", import.meta.url).pathname, { recursive: true });
 
-const browser = await puppeteer.launch({ executablePath: process.env.CHROME_PATH || "/usr/bin/google-chrome", headless: "new", args: ["--no-sandbox", "--disable-gpu", "--lang=fr-BE"] });
+const browser = await puppeteer.launch({ executablePath: "/usr/bin/google-chrome", headless: "new", args: ["--no-sandbox", "--disable-gpu", "--lang=fr-BE"] });
 const page = await browser.newPage();
 await page.setViewport({ width: 1500, height: 950 });
 await page.emulateMediaFeatures([{ name: "prefers-color-scheme", value: process.env.THEME || "light" }]);
@@ -186,6 +186,8 @@ await page.click("#new-site-btn"); await page.waitForSelector("#new-site-dialog"
 await page.type("#ns-name", "Chantier créé"); await page.click("#ns-submit"); await settle(); await sleep(150);
 const s4 = await page.evaluate(() => window.pointage.ref.sites.find((x) => x.name === "Chantier créé").id);
 check("nouveau lieu visible dans le calendrier", (await page.$("#add-" + s4)) !== null);
+check("chantier créé : inscrit au planning du mois, sans ouvrier", (await page.$(`#cal tr.group[data-g="${s4}"]`)) !== null && (await page.$$(`#cal tr.row[data-g="${s4}"]`)).length === 0
+  && (await page.evaluate((id) => window.pointage.plan.some((p) => p.siteId === id && p.workerId === null && p.month === "2026-12-01"), s4)));
 await shot("05d-calendrier-apres-creations");
 // vue par ouvrier : le nom du groupe ouvre aussi la fiche
 await page.click("#group-worker"); await page.waitForSelector("#cal");
@@ -257,10 +259,37 @@ check("tarif dimanche", line13 && line13.type === "sunday" && line13.rate === 75
 // --- 8. Changement de mois et rechargement : données conservées
 await page.click("#month-next"); await sleep(150);
 check("janvier vide", (await text("#month-label")) === "Janvier 2027" && (await page.evaluate(() => window.pointage.entries.length)) === 0);
+check("mois vide : invitation à ajouter un chantier", (await text(".empty")).includes("Rien au planning de"), await text(".empty"));
+// un chantier déjà créé s'ajoute au mois depuis le bouton du haut, sans ouvrier
+await page.click("#new-site-btn"); await page.waitForSelector("#ns-existing");
+await page.select("#ns-existing", ids.alpha); await page.click("#ns-submit"); await settle(); await sleep(150);
+check("chantier existant ajouté au mois vide, sans ouvrier", (await page.$(`#cal tr.group[data-g="${ids.alpha}"]`)) !== null && (await page.$$("#cal tr.row")).length === 0
+  && (await page.evaluate(() => window.pointage.plan.length === 1 && window.pointage.plan[0].month === "2027-01-01")), JSON.stringify(await page.evaluate(() => window.pointage.plan)));
+await noLeak("planning sans ouvrier"); await shot("09b-chantier-sans-ouvrier");
+// depuis la vue par ouvrier, le chantier créé s'affiche dans la vue par lieu
+await page.click("#group-worker"); await sleep(100);
+check("vue par ouvrier sans ouvrier : message adapté", (await text(".empty")).includes("Aucun ouvrier au planning de"), await text(".empty"));
+await page.click("#new-site-btn"); await page.waitForSelector("#new-site-dialog");
+await page.type("#ns-name", "Chantier de janvier"); await page.click("#ns-submit"); await settle(); await sleep(150);
+const sJan = await page.evaluate(() => window.pointage.ref.sites.find((x) => x.name === "Chantier de janvier").id);
+check("création depuis la vue par ouvrier : chantier visible dans la vue par lieu", (await page.$("#group-site.active")) !== null && (await page.$(`#cal tr.group[data-g="${sJan}"]`)) !== null);
+// on y ajoute ensuite un ouvrier, puis on retire le chantier du mois
+await page.select("#add-" + sJan, w1.id); await page.waitForSelector(`#c-${sJan}-${w1.id}-5`);
+check("ouvrier ajouté ensuite sur le chantier", (await page.$$(`#cal tr.row[data-g="${sJan}"]`)).length === 1);
+await page.click("#del-" + sJan); await settle(); await sleep(150);
+check("chantier retiré du mois, toujours dans les lieux", (await page.$(`#cal tr.group[data-g="${sJan}"]`)) === null
+  && (await page.evaluate((id) => window.pointage.ctx.sites.has(id) && !window.pointage.plan.some((p) => p.siteId === id), sJan)));
 await page.click("#copy-rows"); await sleep(200);
 check("lignes reprises", (await page.$$eval("#cal tr.row", (l) => l.length)) >= 6, String(await page.$$eval("#cal tr.row", (l) => l.length)));
 await shot("10-janvier-lignes-reprises");
 await page.reload({ waitUntil: "networkidle2" }); await page.waitForSelector("#cal, .empty");
+await page.evaluate(() => window.pointage.setMonth(2027, 1)); await page.waitForSelector("#cal");
+check("planning de janvier conservé après rechargement", (await page.$$eval("#cal tr.row", (l) => l.length)) >= 6 && (await page.$(`#cal tr.group[data-g="${ids.alpha}"]`)) !== null);
+// lignes gardées sur l'appareil par l'ancienne version : reprises dans le planning
+await page.evaluate((id) => localStorage.setItem("pointage-lignes-2027-02", JSON.stringify([{ siteId: id, workerId: null }])), ids.beta);
+await page.evaluate(() => window.pointage.setMonth(2027, 2)); await sleep(250);
+check("anciennes lignes de l'appareil reprises", (await page.$(`#cal tr.group[data-g="${ids.beta}"]`)) !== null
+  && (await page.evaluate(() => localStorage.getItem("pointage-lignes-2027-02") === null && window.pointage.plan.length === 1)));
 await page.evaluate(() => window.pointage.setMonth(2026, 12)); await page.waitForSelector("#cal");
 check("données conservées après rechargement", (await page.evaluate(() => window.pointage.entries.length)) > 30);
 
@@ -299,6 +328,9 @@ await page.click("#ws-close"); await sleep(100);
 await page.click(`#cal tr.group button.name-link[data-site="${ids.beta}"]`); await page.waitForSelector("#site-sheet"); await ru("fiche lieu"); await page.click("#ss-close"); await sleep(100);
 await page.click("#new-worker-btn"); await page.waitForSelector("#new-worker-dialog"); await ru("nouvel ouvrier"); await page.keyboard.press("Escape"); await sleep(50);
 await page.click("#new-site-btn"); await page.waitForSelector("#new-site-dialog"); await ru("nouveau chantier"); await page.keyboard.press("Escape"); await sleep(50);
+await page.click("#month-prev"); await sleep(150); await ru("mois vide");
+await page.click("#group-worker"); await sleep(100); await ru("mois vide par ouvrier"); await page.click("#group-site"); await sleep(100);
+await page.click("#month-next"); await page.waitForSelector("#cal");
 await page.click("#tab-jour"); await page.waitForSelector("#day-add"); await ru("jour");
 await page.click("#add-team"); await page.waitForSelector("#team-ok"); await ru("équipe"); await page.keyboard.press("Escape"); await sleep(50);
 await page.click("#tab-frais"); await page.waitForSelector("#exp-form"); await ru("frais");
@@ -420,6 +452,11 @@ check("en ligne : départ vide, sans exemple", (await p2.evaluate(() => window.p
 await noLeak("calendrier vide en ligne", p2);
 await p2.click("#new-site-btn"); await p2.waitForSelector("#new-site-dialog");
 await p2.type("#ns-name", "Chantier essai"); await p2.click("#ns-submit"); await settle2(); await sleep(100);
+const sA = await p2.evaluate(() => window.pointage.ref.sites[0].id);
+check("en ligne : chantier créé visible tout de suite, sans aucun ouvrier", (await p2.$(`#cal tr.group[data-g="${sA}"]`)) !== null && (await p2.$("#add-" + sA)) !== null
+  && (await p2.evaluate(() => window.pointage.ref.workers.length)) === 0);
+check("en ligne, base sans table plan : planning gardé sur l'appareil", await p2.evaluate(() => window.pointage.store.planLocal === true && JSON.parse(localStorage.getItem("pointage-planning-local") || "[]").length === 1));
+await noLeak("planning en ligne sans ouvrier", p2); await p2.screenshot({ path: new URL("shots/14b-en-ligne-chantier-sans-ouvrier.png", import.meta.url).pathname });
 await p2.click("#new-worker-btn"); await p2.waitForSelector("#new-worker-dialog");
 await p2.type("#nw-name", "Ouvrier essai"); await p2.click("#nw-submit"); await p2.waitForSelector("#worker-sheet");
 await noLeak("fiche neuve en ligne", p2);
@@ -438,6 +475,27 @@ check("en ligne : colonnes workers, rates, sites", w1b.fixed_month === 100 && w1
 await p2.reload({ waitUntil: "networkidle2" }); await p2.waitForSelector("#tab-calendrier");
 await p2.evaluate(() => window.pointage.setMonth(2026, 12)); await p2.waitForSelector("#cal");
 check("en ligne : session et données gardées après rechargement", (await t2("#kpi-due")) === eur(500));
+check("en ligne : chantier toujours au planning après rechargement", (await p2.$(`#cal tr.group[data-g="${o.s}"]`)) !== null);
+// la base reçoit la table « plan » : les lignes gardées sur l'appareil y sont versées
+await p2.evaluate(() => { const d = JSON.parse(sessionStorage.getItem("fake-db")); d.plan = []; sessionStorage.setItem("fake-db", JSON.stringify(d)); });
+await p2.reload({ waitUntil: "networkidle2" }); await p2.waitForSelector("#tab-calendrier");
+await p2.evaluate(() => window.pointage.setMonth(2026, 12)); await p2.waitForSelector("#cal");
+const planDb = await p2.evaluate(() => JSON.parse(sessionStorage.getItem("fake-db")).plan);
+check("en ligne : planning versé dans la base dès que la table existe", planDb.length === 2 && planDb.every((r) => r.month === "2026-12-01" && r.site_id === o.s && !("siteId" in r))
+  && planDb.some((r) => r.worker_id === null) && planDb.some((r) => r.worker_id === o.w)
+  && (await p2.evaluate(() => window.pointage.store.planLocal === false && localStorage.getItem("pointage-planning-local") === null)), JSON.stringify(planDb));
+// un second chantier, sans ouvrier : inscrit dans la table, gardé après rechargement, puis retiré du mois
+await p2.click("#new-site-btn"); await p2.waitForSelector("#new-site-dialog");
+await p2.type("#ns-name", "Chantier sans ouvrier"); await p2.click("#ns-submit"); await settle2(); await sleep(100);
+const sB = await p2.evaluate(() => window.pointage.ref.sites.find((x) => x.name === "Chantier sans ouvrier").id);
+const rowB = (await p2.evaluate(() => JSON.parse(sessionStorage.getItem("fake-db")).plan)).find((r) => r.site_id === sB) || {};
+check("en ligne : chantier inscrit dans la table plan", rowB.month === "2026-12-01" && rowB.worker_id === null && typeof rowB.id === "string" && (await p2.$(`#cal tr.group[data-g="${sB}"]`)) !== null, JSON.stringify(rowB));
+await p2.reload({ waitUntil: "networkidle2" }); await p2.waitForSelector("#tab-calendrier");
+await p2.evaluate(() => window.pointage.setMonth(2026, 12)); await p2.waitForSelector("#cal");
+check("en ligne : chantier sans ouvrier toujours affiché après rechargement", (await p2.$(`#cal tr.group[data-g="${sB}"]`)) !== null && (await p2.$$(`#cal tr.row[data-g="${sB}"]`)).length === 0);
+await p2.click("#del-" + sB); await settle2(); await sleep(100);
+check("en ligne : chantier retiré du mois", (await p2.$(`#cal tr.group[data-g="${sB}"]`)) === null
+  && !(await p2.evaluate(() => JSON.parse(sessionStorage.getItem("fake-db")).plan)).some((r) => r.site_id === sB));
 await noLeak("calendrier en ligne", p2);
 await p2.screenshot({ path: new URL("shots/15-en-ligne.png", import.meta.url).pathname });
 // comptes : un administrateur crée un compte avec identifiant et mot de passe ; la personne se connecte avec

@@ -9,13 +9,13 @@ Site statique (HTML, CSS, JavaScript, sans étape de compilation) + base de donn
 
 | Écran | Usage |
 |---|---|
-| **Calendrier** | Grille du mois : une ligne par lieu et par ouvrier, une colonne par jour. On tape les heures dans les cases. Vue « par lieu » ou « par ouvrier ». |
+| **Calendrier** | Grille du mois : une ligne par lieu et par ouvrier, une colonne par jour. On tape les heures dans les cases. Vue « par lieu » ou « par ouvrier ». Un chantier ajouté au mois reste au planning même sans ouvrier ni heures ; on y ajoute les ouvriers ensuite. |
 | **Jour** | Fiche d'une date : lignes d'heures avec notes, ajout d'une équipe entière sur un lieu, copie du dernier jour encodé. |
 | **Frais** | Achats liés à un lieu, dépenses avancées par un ouvrier et à lui rembourser. |
 | **Relevés** | Par ouvrier : heures, main-d'œuvre, frais fixes, remboursements, total dû, détail jour par jour, impression et export CSV. Par lieu : coût du mois. |
 | **Fiche ouvrier** | Un clic sur le nom d'un ouvrier, depuis n'importe quel écran : son tarif de base par type de lieu et par jour, ses tarifs propres lieu par lieu (tous les lieux sont listés, le tarif de base est rappelé en gris), ses frais fixes, son total du mois. |
 | **Fiche lieu** | Un clic sur le nom d'un lieu : les tarifs propres des ouvriers sur ce lieu, son nom, son client, son type, son coût du mois. |
-| **Création rapide** | Depuis le calendrier : « Nouvel ouvrier », « Nouveau lieu », ou « Créer… » dans les listes d'ajout. La fiche du nouvel ouvrier s'ouvre aussitôt pour régler ses tarifs. |
+| **Création rapide** | Depuis le calendrier : « Ajouter un chantier » (nouveau, ou déjà créé) l'inscrit tout de suite au planning du mois affiché ; « Nouvel ouvrier », ou « Créer… » dans les listes d'ajout. La fiche du nouvel ouvrier s'ouvre aussitôt pour régler ses tarifs. Une croix au survol d'une ligne retire un chantier ou un ouvrier du mois. |
 | **Paramètres** | Liste des ouvriers, lieux et types de lieu, grille de tous les tarifs (saisie en masse), jours fériés, exports. |
 
 ## Règles de calcul
@@ -56,6 +56,9 @@ Ni logo ni nom de société : la barre affiche seulement « Pointage ».
 2. `SQL Editor` > `New query` : collez tout le contenu de `supabase/schema.sql`, puis `Run`.
    Le script crée les tables, les droits, les règles de sécurité et les types « Chantier » et « Usine ».
    Aucun jour férié n'est mis par défaut : ils s'ajoutent dans le site (Paramètres > Jours fériés).
+   Le script se relance sans risque après une mise à jour du site : il ajoute ce qui manque (par exemple la table
+   `plan`, le planning du mois partagé entre les comptes). Tant que cette table n'existe pas, le planning est gardé
+   sur l'appareil de chaque personne, puis versé dans la base dès qu'elle est créée.
 3. Premier administrateur : dans `SQL Editor`, `insert into public.acces (email, role) values ('vous@exemple.be', 'admin');`
    puis `Authentication` > `Users` > `Add user` avec la même adresse, un mot de passe et « Auto Confirm User ».
 4. `Authentication` > `Sign In / Providers` : désactivez « Allow new users to sign up ».

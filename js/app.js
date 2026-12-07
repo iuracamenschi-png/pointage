@@ -1,5 +1,5 @@
 // Démarrage, état partagé et navigation.
-import { createStore } from "./store.js";
+import { createStore, uuid } from "./store.js";
 import { MONTHS, daysInMonth, ymd, makeContext, summarize } from "./calc.js";
 import { h, fill, toast, confirmDialog } from "./ui.js";
 import { T, tr, LANGS, getLang, setLang, initLang } from "./i18n.js";
@@ -29,6 +29,7 @@ const app = {
   today: ymd(now.getFullYear(), now.getMonth() + 1, now.getDate()),
   entries: [],
   expenses: [],
+  plan: [],        // lignes du planning du mois affiché (lieux et ouvriers prévus, avec ou sans heures)
   summary: null,
   view: "calendrier",
   ui: {},          // état propre à chaque vue (onglet, sélection…)
@@ -52,6 +53,7 @@ const app = {
     const data = await this.store.loadRange(from, to);
     this.entries = data.entries;
     this.expenses = data.expenses;
+    this.plan = data.plan || [];
     this.recompute();
   },
 
@@ -83,6 +85,21 @@ const app = {
       throw e;
     }
   },
+  /** Inscrit un lieu, un ouvrier ou les deux au planning du mois affiché. Enregistré pour tous les comptes. */
+  async addPlan(siteId, workerId) {
+    const row = { id: uuid(), month: this.monthRange()[0], siteId: siteId || null, workerId: workerId || null };
+    if (!row.siteId && !row.workerId) return;
+    if (this.plan.some((p) => p.siteId === row.siteId && p.workerId === row.workerId)) return;
+    this.plan.push(row);
+    try { await this.write(() => this.store.upsert("plan", row)); }
+    catch (e) { this.plan = this.plan.filter((p) => p.id !== row.id); throw e; }
+  },
+  /** Retire du planning du mois les lignes qui répondent au critère. */
+  async removePlan(match) {
+    const gone = this.plan.filter(match);
+    this.plan = this.plan.filter((p) => !match(p));
+    for (const p of gone) await this.write(() => this.store.remove("plan", p));
+  },
   /** Total d'heures déjà encodées pour un ouvrier ce jour-là, hors lieu indiqué. */
   otherHours(date, workerId, siteId) {
     return this.entries.filter((e) => e.date === date && e.workerId === workerId && e.siteId !== siteId)
@@ -110,6 +127,8 @@ const app = {
   },
   async removeRef(name, row) {
     await this.write(() => this.store.remove(name, row));
+    if (name === "sites") this.plan = this.plan.filter((p) => p.siteId !== row.id);
+    if (name === "workers") this.plan = this.plan.filter((p) => p.workerId !== row.id);
     await this.loadRef();
     this.recompute();
   },

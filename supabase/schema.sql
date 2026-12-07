@@ -80,6 +80,19 @@ drop trigger if exists entries_touch on public.entries;
 create trigger entries_touch before insert or update on public.entries
   for each row execute function public.touch_entry();
 
+-- Planning : lieux et ouvriers inscrits à un mois, visibles dans le calendrier même sans heures encodées.
+-- « month » est le premier jour du mois. Une ligne porte un lieu, un ouvrier, ou les deux.
+create table if not exists public.plan (
+  id        uuid primary key default gen_random_uuid(),
+  month     date not null,
+  site_id   uuid references public.sites(id) on delete cascade,
+  worker_id uuid references public.workers(id) on delete cascade,
+  check (site_id is not null or worker_id is not null),
+  constraint plan_unique unique nulls not distinct (month, site_id, worker_id)
+);
+create index if not exists plan_site_idx on public.plan (site_id);
+create index if not exists plan_worker_idx on public.plan (worker_id);
+
 -- Frais : liés à un ouvrier, à un lieu, ou aux deux ; « reimburse » = à rembourser à l'ouvrier
 create table if not exists public.expenses (
   id          uuid primary key default gen_random_uuid(),
@@ -147,7 +160,7 @@ grant select, insert, update, delete on public.acces to service_role;
 do $$
 declare t text;
 begin
-  foreach t in array array['place_types','sites','workers','rates','site_rates','holidays','entries','expenses'] loop
+  foreach t in array array['place_types','sites','workers','rates','site_rates','holidays','entries','expenses','plan'] loop
     execute format('alter table public.%I enable row level security', t);
     execute format('revoke all on public.%I from anon', t);
     execute format('grant select, insert, update, delete on public.%I to authenticated', t);

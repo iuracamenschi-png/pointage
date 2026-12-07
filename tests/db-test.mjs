@@ -45,7 +45,7 @@ function fakeClient() {
       const r = await db.query(`insert into public.${id(st.table)} as x (${cols.map(id).join(", ")}) values (${vals.join(", ")})
         on conflict (${keys.map(id).join(", ")}) do ${set.length ? "update set " + set.join(", ") : "nothing"} returning to_jsonb(x) as j`, p);
       return { data: r.rows.map((x) => x.j), error: null };
-    } catch (e) { return { data: null, error: { message: e.message } }; }
+    } catch (e) { return { data: null, error: { message: e.message, code: e.code } }; }
   };
   return { rpc: async (name) => { try { const r = await db.query(`select public.${id(name)}() as r`); return { data: r.rows[0].r, error: null }; } catch (e) { return { data: null, error: { message: e.message } }; } },
     from(table) {
@@ -64,7 +64,7 @@ const store = new SupaStore(fakeClient());
 
 // 1. Un visiteur non connecté (rôle anon) n'a accès à rien.
 await db.exec("set role anon");
-for (const t of ["workers", "entries", "expenses", "rates"]) await assert.rejects(db.query(`select * from public.${t}`), /permission denied/);
+for (const t of ["workers", "entries", "expenses", "rates", "plan"]) await assert.rejects(db.query(`select * from public.${t}`), /permission denied/);
 await assert.rejects(db.query("insert into public.workers (name) values ('x')"), /permission denied/);
 ok("rôle anon : lecture et écriture refusées");
 // 1 bis. Connecté mais absent de la liste « acces » : rien à lire, rien à écrire.
@@ -147,6 +147,33 @@ await store.remove("entries", e0);
 assert.equal((await store.loadRange(e0.date, e0.date)).entries.filter((e) => e.workerId === e0.workerId && e.siteId === e0.siteId).length, 0);
 ok("suppression d'un ouvrier sans heures et d'une ligne d'heures");
 
+// 6 bis. Planning du mois : un chantier s'y inscrit sans ouvrier ; pas de doublon ; réservé aux comptes autorisés
+const siteP = { id: crypto.randomUUID(), name: "Chantier planifié", client: null, typeId: ref.types[0].id, active: true };
+const wP = { id: crypto.randomUUID(), name: "Ouvrier planifié", role: null, fixedDay: 0, fixedMonth: 0, active: true };
+await store.upsert("sites", siteP); await store.upsert("workers", wP);
+const p1 = { id: crypto.randomUUID(), month: "2027-03-01", siteId: siteP.id, workerId: null };
+await store.upsert("plan", p1);
+await store.upsert("plan", { id: crypto.randomUUID(), month: "2027-03-01", siteId: siteP.id, workerId: wP.id });
+const march = async () => (await store.loadRange("2027-03-01", "2027-03-31")).plan;
+assert.equal((await march()).length, 2);
+assert.deepEqual((await march()).find((p) => p.id === p1.id), p1);
+assert.equal((await store.loadRange("2027-04-01", "2027-04-30")).plan.length, 0);
+await store.upsert("plan", { id: crypto.randomUUID(), month: "2027-03-01", siteId: siteP.id, workerId: null });   // déjà inscrit : sans effet
+assert.equal((await march()).length, 2);
+await assert.rejects(store.upsert("plan", { id: crypto.randomUUID(), month: "2027-03-01", siteId: null, workerId: null }), /check/i);
+await as("intrus@exemple.be");
+assert.equal((await march()).length, 0);
+await assert.rejects(store.upsert("plan", { id: crypto.randomUUID(), month: "2027-06-01", siteId: siteP.id, workerId: null }), /Accès refusé/);
+await as("autorise@exemple.be");
+await store.remove("plan", p1);
+assert.equal((await march()).length, 1);
+await store.remove("workers", wP);
+assert.equal((await march()).length, 0);
+await store.upsert("plan", p1);
+await store.remove("sites", siteP);
+assert.equal((await march()).length, 0);
+ok("planning : chantier sans ouvrier, doublon sans effet, comptes non autorisés écartés, lignes parties avec le lieu ou l'ouvrier");
+
 // 7. Plus de 1000 lignes : la lecture par pages ne perd rien
 await db.exec("reset role");
 await db.query(`insert into public.entries (work_date, worker_id, site_id, hours)
@@ -156,5 +183,31 @@ const big = await store.loadRange("2030-01-01", "2039-12-31");
 assert.equal(big.entries.length, 2500);
 assert.equal(new Set(big.entries.map((e) => e.date)).size, 2500);
 ok("2 500 lignes lues en entier, sans doublon");
+
+// 8. Base pas encore mise à jour (table « plan » absente) : le planning reste sur l'appareil, puis est versé dans la base
+await db.exec("reset role; drop table public.plan");
+await as("autorise@exemple.be");
+const sansTable = await store.loadRange("2026-12-01", "2026-12-31");
+assert.equal(store.planLocal, true);
+assert.equal(sansTable.plan.length, 0);
+assert.ok(sansTable.entries.length > 30);   // le reste se charge normalement
+const p8 = { id: crypto.randomUUID(), month: "2026-12-01", siteId: src.sites[0].id, workerId: null };
+await store.upsert("plan", p8);
+const p9 = { id: crypto.randomUUID(), month: "2026-12-01", siteId: src.sites[1].id, workerId: src.workers[1].id };
+const autre = new SupaStore(fakeClient());   // un écran qui écrit avant d'avoir lu
+await autre.upsert("plan", p9);
+assert.equal(autre.planLocal, true);
+assert.deepEqual((await store.loadRange("2026-12-01", "2026-12-31")).plan.map((p) => p.id).sort(), [p8.id, p9.id].sort());
+await store.remove("plan", p9);
+assert.deepEqual((await store.loadRange("2026-12-01", "2026-12-31")).plan, [p8]);
+assert.ok(mem.has("pointage-planning-local"));
+await db.exec("reset role"); await db.exec(schema);   // la mise à jour de la base arrive
+await as("autorise@exemple.be");
+const avecTable = await store.loadRange("2026-12-01", "2026-12-31");
+assert.equal(store.planLocal, false);
+assert.deepEqual(avecTable.plan, [p8]);
+assert.ok(!mem.has("pointage-planning-local"));
+assert.equal((await db.query("select count(*)::int as n from public.plan")).rows[0].n, 1);
+ok("table plan absente : planning gardé sur l'appareil, puis versé dans la base dès qu'elle existe");
 
 console.log(`\n${n} groupes de vérifications réussis`);

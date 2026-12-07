@@ -97,6 +97,22 @@ export const RU = {
   "Tapez les heures dans une case : 8 · 7,5 · 7h30. Entrée ou les flèches pour changer de case. Une case vidée supprime les heures. Cliquez sur le nom d'un ouvrier ou d'un lieu pour régler les tarifs.":
     "Вводите часы в ячейку: 8 · 7,5 · 7h30. Enter или стрелки — переход между ячейками. Пустая ячейка удаляет часы. Нажмите на имя рабочего или объекта, чтобы задать ставки.",
   "Chantier créé. Cliquez sur son nom pour régler des tarifs propres à ce chantier.": "Объект создан. Нажмите на его название, чтобы задать свои ставки для этого объекта.",
+  // Planning du mois
+  "+ Ajouter un chantier": "+ Добавить объект", "Ajouter au planning": "Добавить в план",
+  "Ajouter un chantier en {}": "Добавить объект на {0}",
+  "Chantier existant": "Существующий объект", "Choisir un chantier déjà créé…": "Выберите уже созданный объект…",
+  "Ou créez-en un nouveau :": "Или создайте новый:",
+  "Choisissez un chantier ou indiquez le nom du nouveau.": "Выберите объект или укажите название нового.",
+  "Chantier ajouté au planning de {}. Ajoutez-y des ouvriers quand vous voulez.": "Объект добавлен в план на {0}. Рабочих можно добавить в любой момент.",
+  "Pour commencer, ajoutez un chantier avec le bouton en haut de page : il s'inscrit au planning du mois affiché. Ajoutez-y ensuite des ouvriers ; leurs tarifs se règlent dans leur fiche.":
+    "Для начала добавьте объект кнопкой вверху страницы: он появится в плане выбранного месяца. Затем добавьте на него рабочих; их ставки задаются в карточке рабочего.",
+  "Rien au planning de {}. Ajoutez un chantier avec le bouton en haut de page, ou reprenez les lignes du mois précédent.":
+    "В плане на {0} пока ничего нет. Добавьте объект кнопкой вверху страницы или перенесите строки из прошлого месяца.",
+  "Aucun ouvrier au planning de {}. Ajoutez-en un ci-dessous, ou passez à la vue « Par lieu » pour partir des chantiers.":
+    "В плане на {0} нет рабочих. Добавьте рабочего ниже или перейдите в вид «По объектам», чтобы начать с объектов.",
+  "Retirer du planning de ce mois": "Убрать из плана этого месяца", "Retirer {} du planning de ce mois": "Убрать из плана этого месяца: {0}",
+  "Retirer du planning": "Убрать из плана", "Retirer et supprimer les heures": "Убрать и удалить часы",
+  "Retirer {} de {} et supprimer ses {} h encodées ce mois-ci ?": "Убрать «{0}» из плана на {1} и удалить {2} ч, внесённые за этот месяц?",
 
   // ------------------------------------------------------------ création rapide
   "Nouvel ouvrier": "Новый рабочий", "Nouveau chantier": "Новый объект",

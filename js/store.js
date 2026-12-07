@@ -13,6 +13,8 @@ const TABLES = {
   holidays: { table: "holidays", key: ["day"], cols: { day: "day", label: "label" } },
   entries: { table: "entries", key: ["date", "workerId", "siteId"],
     cols: { date: "work_date", workerId: "worker_id", siteId: "site_id", hours: "hours", note: "note" } },
+  // Lignes du planning d'un mois : un lieu, un ouvrier, ou les deux, visibles même sans heures encodées.
+  plan: { table: "plan", key: ["id"], cols: { id: "id", month: "month", siteId: "site_id", workerId: "worker_id" } },
   expenses: { table: "expenses", key: ["id"],
     cols: { id: "id", date: "exp_date", workerId: "worker_id", siteId: "site_id", category: "category",
       description: "description", amount: "amount", reimburse: "reimburse" } },
@@ -43,7 +45,7 @@ const friendly = (msg) => {
 
 // ------------------------------------------------------------------ mode démo
 const LS_KEY = "pointage-demo-v1";
-const emptyDb = () => ({ types: [], sites: [], workers: [], rates: [], siteRates: [], holidays: [], entries: [], expenses: [] });
+const emptyDb = () => ({ types: [], sites: [], workers: [], rates: [], siteRates: [], holidays: [], entries: [], expenses: [], plan: [] });
 
 class LocalStore {
   constructor() {
@@ -68,7 +70,8 @@ class LocalStore {
   async loadRef() { return Object.fromEntries(REF.map((n) => [n, this.db[n].map((r) => ({ ...r }))])); }
   async loadRange(from, to) {
     const inRange = (r) => r.date >= from && r.date <= to;
-    return { entries: this.db.entries.filter(inRange).map((r) => ({ ...r })), expenses: this.db.expenses.filter(inRange).map((r) => ({ ...r })) };
+    return { entries: this.db.entries.filter(inRange).map((r) => ({ ...r })), expenses: this.db.expenses.filter(inRange).map((r) => ({ ...r })),
+      plan: this.db.plan.filter((r) => r.month >= from && r.month <= to).map((r) => ({ ...r })) };
   }
   async upsert(name, row) {
     const def = TABLES[name];
@@ -90,8 +93,8 @@ class LocalStore {
       throw new Error(friendly("foreign key"));
     }
     this.db[name] = this.db[name].filter((r) => !sameKey(def, r, row));
-    if (name === "workers") { this.db.rates = this.db.rates.filter((r) => r.workerId !== row.id); this.db.siteRates = this.db.siteRates.filter((r) => r.workerId !== row.id); }
-    if (name === "sites") this.db.siteRates = this.db.siteRates.filter((r) => r.siteId !== row.id);
+    if (name === "workers") { this.db.rates = this.db.rates.filter((r) => r.workerId !== row.id); this.db.siteRates = this.db.siteRates.filter((r) => r.workerId !== row.id); this.db.plan = this.db.plan.filter((r) => r.workerId !== row.id); }
+    if (name === "sites") { this.db.siteRates = this.db.siteRates.filter((r) => r.siteId !== row.id); this.db.plan = this.db.plan.filter((r) => r.siteId !== row.id); }
     if (name === "types") this.db.rates = this.db.rates.filter((r) => r.typeId !== row.id);
     this.persist();
   }
@@ -151,8 +154,21 @@ class LocalStore {
 }
 
 // ------------------------------------------------------------------ Supabase
+// Planning gardé sur l'appareil tant que la base n'a pas la table « plan » (schéma pas encore à jour).
+// Dès que la table existe, ces lignes y sont versées et la clé est effacée.
+const PLAN_LOCAL_KEY = "pointage-planning-local";
+function readLocalPlan() {
+  try { const v = JSON.parse(localStorage.getItem(PLAN_LOCAL_KEY) || "[]"); return Array.isArray(v) ? v : []; } catch (e) { return []; }
+}
+function writeLocalPlan(rows) {
+  try { if (rows.length) localStorage.setItem(PLAN_LOCAL_KEY, JSON.stringify(rows)); else localStorage.removeItem(PLAN_LOCAL_KEY); } catch (e) { /* ignoré */ }
+}
+const tableMissing = (error) => !!error && (error.code === "PGRST205" || error.code === "42P01" || /schema cache|does not exist/i.test(error.message || ""));
+/** Erreur lisible, qui garde le code d'origine et dit si la table manque dans la base. */
+const dbError = (error) => Object.assign(new Error(friendly(error.message)), { code: error.code || "", missing: tableMissing(error) });
+
 class SupaStore {
-  constructor(client, host) { this.mode = "supabase"; this.c = client; this.host = host; }
+  constructor(client, host) { this.mode = "supabase"; this.c = client; this.host = host; this.planLocal = false; }
   /** Un identifiant sans « @ » devient, en interne, l'adresse identifiant@<hôte du projet>. */
   toEmail(identifier) { const v = String(identifier || "").trim(); return v.includes("@") ? v : `${v.toLowerCase()}@${this.host}`; }
   /** Nom affiché : l'identifiant pour un compte créé depuis le site, l'e-mail sinon. */
@@ -198,7 +214,7 @@ class SupaStore {
       if (filter) q = filter(q);
       for (const col of order) q = q.order(col);
       const { data, error } = await q.range(from, from + 999);
-      if (error) throw new Error(friendly(error.message));
+      if (error) throw dbError(error);
       out.push(...data.map((r) => fromDb(def, r)));
       if (data.length < 1000) break;
     }
@@ -209,23 +225,61 @@ class SupaStore {
     return Object.fromEntries(REF.map((n, i) => [n, lists[i]]));
   }
   async loadRange(from, to) {
-    const [entries, expenses] = await Promise.all([
+    const [entries, expenses, plan] = await Promise.all([
       this.all("entries", (q) => q.gte("work_date", from).lte("work_date", to)),
-      this.all("expenses", (q) => q.gte("exp_date", from).lte("exp_date", to))]);
-    return { entries, expenses };
+      this.all("expenses", (q) => q.gte("exp_date", from).lte("exp_date", to)),
+      this.loadPlan(from, to)]);
+    return { entries, expenses, plan };
+  }
+  /** Planning des mois demandés. Sans table « plan » dans la base, il est lu sur cet appareil. */
+  async loadPlan(from, to) {
+    const read = () => this.all("plan", (q) => q.gte("month", from).lte("month", to));
+    try {
+      let rows = await read();
+      this.planLocal = false;
+      const local = readLocalPlan();
+      if (local.length) {
+        // La table existe maintenant : on y verse les lignes gardées sur l'appareil.
+        const keep = [];
+        for (const r of local) {
+          try { await this.upsert("plan", r); }
+          catch (e) { if (e.code !== "23505" && e.code !== "23503") keep.push(r); }   // doublon ou lieu supprimé : ligne abandonnée
+        }
+        writeLocalPlan(keep);
+        rows = await read();
+      }
+      return rows;
+    } catch (e) {
+      if (!e.missing) throw e;
+      this.planLocal = true;
+      return readLocalPlan().filter((r) => r.month >= from && r.month <= to);
+    }
   }
   async upsert(name, row) {
+    if (name === "plan" && this.planLocal) {
+      writeLocalPlan([...readLocalPlan().filter((r) => r.id !== row.id), { ...row }]);
+      return row;
+    }
     const def = TABLES[name];
     const { data, error } = await this.c.from(def.table)
       .upsert(toDb(def, row), { onConflict: def.key.map((k) => def.cols[k]).join(",") }).select();
-    if (error) throw new Error(friendly(error.message));
+    if (error) {
+      if (name === "plan" && tableMissing(error)) { this.planLocal = true; return this.upsert(name, row); }
+      // Même ligne déjà inscrite au planning par un autre appareil : rien à faire.
+      if (name === "plan" && (error.code === "23505" || /duplicate key/i.test(error.message || ""))) return row;
+      throw dbError(error);
+    }
     return data && data[0] ? fromDb(def, data[0]) : row;
   }
   async remove(name, row) {
+    if (name === "plan" && this.planLocal) { writeLocalPlan(readLocalPlan().filter((r) => r.id !== row.id)); return; }
     const def = TABLES[name];
     const match = Object.fromEntries(def.key.map((k) => [def.cols[k], row[k]]));
     const { error } = await this.c.from(def.table).delete().match(match);
-    if (error) throw new Error(friendly(error.message));
+    if (error) throw dbError(error);
+    // Lignes du planning gardées sur l'appareil : elles suivent le lieu ou l'ouvrier supprimé.
+    if (name === "sites") writeLocalPlan(readLocalPlan().filter((r) => r.siteId !== row.id));
+    if (name === "workers") writeLocalPlan(readLocalPlan().filter((r) => r.workerId !== row.id));
   }
 }
 

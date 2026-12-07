@@ -35,17 +35,23 @@ export function openNewWorkerDialog(app, onCreated) {
   return modal;
 }
 
-/** Ouvre « Nouveau lieu ». onCreated(id) est appelé une fois le lieu enregistré. */
-export function openNewSiteDialog(app, onCreated) {
+/**
+ * Ouvre « Nouveau chantier ». onCreated(id) est appelé une fois le lieu enregistré.
+ * Avec opts.existing (lieux déjà créés), la fenêtre propose aussi d'en reprendre un sans le recréer.
+ */
+export function openNewSiteDialog(app, onCreated, opts = {}) {
   const types = [...app.ref.types].sort(byName);
   if (!types.length) { toast("Créez d'abord un type de lieu dans Paramètres > Lieux.", "error"); return null; }
-  const name = h("input", { type: "text", id: "ns-name", maxlength: "80", required: true, placeholder: "Nom du chantier ou de l'usine" });
+  const existing = opts.existing || [];
+  const pick = existing.length ? select({ id: "ns-existing" }, existing.map((x) => ({ value: x.id, label: x.name })), "Choisir un chantier déjà créé…") : null;
+  const name = h("input", { type: "text", id: "ns-name", maxlength: "80", placeholder: "Nom du chantier ou de l'usine" });
   const client = h("input", { type: "text", id: "ns-client", maxlength: "80", placeholder: "Facultatif" });
   const type = select({ id: "ns-type", value: types[0].id }, types.map((t) => ({ value: t.id, label: t.name })));
   let busy = false;
   const create = async (close) => {
     if (busy) return;
-    if (!name.value.trim()) { toast("Indiquez le nom du chantier.", "error"); name.focus(); return; }
+    if (pick && pick.value && !name.value.trim()) { close(); onCreated(pick.value); return; }
+    if (!name.value.trim()) { toast(pick ? "Choisissez un chantier ou indiquez le nom du nouveau." : "Indiquez le nom du chantier.", "error"); name.focus(); return; }
     busy = true;
     const id = uuid();
     try {
@@ -55,9 +61,11 @@ export function openNewSiteDialog(app, onCreated) {
     } catch (err) { toast("Non enregistré : " + err.message, "error"); busy = false; }
   };
   const modal = openModal({
-    title: "Nouveau chantier",
+    title: opts.title || "Nouveau chantier",
     id: "new-site-dialog",
     body: h("form", { id: "ns-form", class: "sheet", onsubmit: (e) => { e.preventDefault(); create(modal.close); } },
+      pick ? h("div", { class: "field" }, h("label", { for: "ns-existing" }, "Chantier existant"), pick) : null,
+      pick ? h("p", { class: "muted" }, "Ou créez-en un nouveau :") : null,
       h("div", { class: "field" }, h("label", { for: "ns-name" }, "Nom"), name),
       h("div", { class: "field" }, h("label", { for: "ns-client" }, "Client"), client),
       h("div", { class: "field" }, h("label", { for: "ns-type" }, "Type de lieu"), type),
@@ -65,8 +73,9 @@ export function openNewSiteDialog(app, onCreated) {
       h("button", { type: "submit", hidden: true }, "Créer")),
     actions: [
       { label: "Annuler", onClick: (close) => close() },
-      { label: "Créer le chantier", kind: "primary", id: "ns-submit", onClick: (close) => create(close) },
+      { label: opts.okLabel || "Créer le chantier", kind: "primary", id: "ns-submit", onClick: (close) => create(close) },
     ],
   });
+  if (!pick) name.focus();
   return modal;
 }

@@ -6,18 +6,28 @@ import { openWorkerSheet } from "./worker.js";
 import { openSiteSheet } from "./site.js";
 import { openNewWorkerDialog, openNewSiteDialog } from "./create.js";
 
-const PIN_KEY = "pointage-lignes-";
-function loadPins(key) {
-  try { const v = JSON.parse(localStorage.getItem(PIN_KEY + key) || "[]"); return Array.isArray(v) ? v : []; } catch (e) { return []; }
+// Anciennes lignes gardées sur l'appareil (avant le planning partagé) : lues une dernière fois, puis effacées.
+function takeLegacyPins(key) {
+  try {
+    const raw = localStorage.getItem("pointage-lignes-" + key);
+    if (!raw) return [];
+    localStorage.removeItem("pointage-lignes-" + key);
+    const v = JSON.parse(raw);
+    return Array.isArray(v) ? v : [];
+  } catch (e) { return []; }
 }
-function savePins(key, pins) { try { localStorage.setItem(PIN_KEY + key, JSON.stringify(pins)); } catch (e) { /* ignoré */ } }
 const add2 = (a, b) => Math.round((a + b) * 100) / 100;
 
 export function renderCalendar(app, root) {
-  const ui = app.ui.cal || (app.ui.cal = { groupBy: "site", collapsed: new Set(), pins: {}, filter: "" });
+  const ui = app.ui.cal || (app.ui.cal = { groupBy: "site", collapsed: new Set(), filter: "" });
   const mk = app.monthKey();
-  if (!ui.pins[mk]) ui.pins[mk] = loadPins(mk);
-  const pins = ui.pins[mk];
+  const legacy = takeLegacyPins(mk).filter((p) => (!p.siteId || app.ctx.sites.has(p.siteId)) && (!p.workerId || app.ctx.workers.has(p.workerId)));
+  if (legacy.length) {
+    (async () => {
+      try { for (const p of legacy) await app.addPlan(p.siteId, p.workerId); } catch (e) { /* le planning reste tel quel */ }
+      app.render();
+    })();
+  }
   const bySite = ui.groupBy === "site";
   const gKey = bySite ? "siteId" : "workerId";
   const cKey = bySite ? "workerId" : "siteId";
@@ -40,6 +50,7 @@ export function renderCalendar(app, root) {
       title: kind === "worker" ? "Ouvrir la fiche de l'ouvrier : tarifs et frais fixes" : "Ouvrir la fiche du lieu : tarifs des ouvriers sur ce lieu",
       onclick: () => (kind === "worker" ? openWorkerSheet(app, id) : openSiteSheet(app, id)) }, label);
   };
+  const monthLc = app.monthLabel().replace(/^./, (ch) => ch.toLowerCase());   // « décembre 2026 » au milieu d'une phrase
   const groupKind = bySite ? "site" : "worker";
   const childKind = bySite ? "worker" : "site";
   const NEW = "__nouveau__";
@@ -58,7 +69,10 @@ export function renderCalendar(app, root) {
   const groups = new Map();
   const touch = (g, c) => { if (!g) return; if (!groups.has(g)) groups.set(g, new Set()); if (c) groups.get(g).add(c); };
   for (const e of app.entries) touch(e[gKey], e[cKey]);
-  for (const p of pins) touch(p[gKey], p[cKey]);
+  for (const p of app.plan) {
+    if ((p.siteId && !app.ctx.sites.has(p.siteId)) || (p.workerId && !app.ctx.workers.has(p.workerId))) continue;   // lieu ou ouvrier supprimé
+    touch(p[gKey], p[cKey]);
+  }
   const groupIds = [...groups.keys()].sort((a, b) => gName(a).localeCompare(gName(b), "fr", { numeric: true }));
 
   const activeSites = app.ref.sites.filter((s) => s.active !== false).sort(byName);
@@ -69,7 +83,6 @@ export function renderCalendar(app, root) {
   const inputs = new Map();   // "g|c|date" → input
   const grid = [];            // lignes éditables, dans l'ordre d'affichage
   const cells = { row: new Map(), group: new Map(), day: [], grandH: null, grandA: null };
-  const ready = app.ref.sites.length > 0 && app.ref.workers.length > 0;
 
   // ---------------------------------------------------------------- en-tête de page
   const kpi = {};
@@ -87,7 +100,7 @@ export function renderCalendar(app, root) {
     oninput: () => { ui.filter = filter.value; applyFilter(); } });
   const toolbar = h("div", { class: "toolbar" },
     h("h1", null, app.monthLabel()),
-    h("button", { type: "button", class: "btn primary", id: "new-site-btn", onclick: () => createGroup("site") }, "+ Nouveau chantier"),
+    h("button", { type: "button", class: "btn primary", id: "new-site-btn", onclick: () => createGroup("site") }, "+ Ajouter un chantier"),
     h("button", { type: "button", class: "btn primary", id: "new-worker-btn", onclick: () => createGroup("worker") }, "+ Nouvel ouvrier"),
     h("div", { class: "segmented", role: "group", "aria-label": "Regrouper" }, seg("site", "Par lieu"), seg("worker", "Par ouvrier")),
     filter);
@@ -112,7 +125,9 @@ export function renderCalendar(app, root) {
       h("th", { class: "name", scope: "row" },
         h("button", { type: "button", class: "toggle", "aria-expanded": collapsed ? "false" : "true", "aria-label": (collapsed ? "Déplier " : "Replier ") + gName(g),
           onclick: () => { if (collapsed) ui.collapsed.delete(g); else ui.collapsed.add(g); app.render(); } }, collapsed ? "▸" : "▾"),
-        nameNode("g-name", gName(g), groupKind, g), gMeta(g) ? h("span", { class: "meta" }, gMeta(g)) : null),
+        nameNode("g-name", gName(g), groupKind, g), gMeta(g) ? h("span", { class: "meta" }, gMeta(g)) : null,
+        h("button", { type: "button", class: "row-del", id: "del-" + g, title: "Retirer du planning de ce mois", "aria-label": T`Retirer ${gName(g)} du planning de ce mois`,
+          onclick: () => removeGroup(g) }, "×")),
       days.map((x, i) => (gc.days[i] = h("td", { class: "num " + x.type }, ""))),
       gc.h = h("td", { class: "num tot" }, ""), gc.a = h("td", { class: "num amt" }, ""));
     tbody.append(groupRow);
@@ -147,7 +162,7 @@ export function renderCalendar(app, root) {
         const v = adder.value;
         if (v === NEW) {
           adder.value = "";
-          createThen(childKind, (id) => { addRow(g, id); if (childKind === "worker") openWorkerSheet(app, id, { onClosed: () => focusCell(g, id) }); });
+          createThen(childKind, async (id) => { await addRow(g, id); if (childKind === "worker") openWorkerSheet(app, id, { onClosed: () => focusCell(g, id) }); });
         } else if (v) addRow(g, v);
       } },
     [...candidates.map((o) => ({ value: o.id, label: o.name })), { value: NEW, label: newLabel(childKind) }], bySite ? "+ Ajouter un ouvrier…" : "+ Ajouter un lieu…");
@@ -169,13 +184,23 @@ export function renderCalendar(app, root) {
     } },
   [...gOptions.filter((o) => !groups.has(o.id)).map((o) => ({ value: o.id, label: o.name })), { value: NEW, label: newLabel(groupKind) }],
   bySite ? "+ Ajouter un chantier à ce mois…" : "+ Ajouter un ouvrier à ce mois…");
-  /** Crée un ouvrier ou un lieu depuis le calendrier ; il apparaît tout de suite s'il correspond au regroupement affiché. */
+  /** Bouton du haut : ajoute un chantier (existant ou nouveau) ou un nouvel ouvrier au planning du mois affiché. */
   function createGroup(kind) {
-    createThen(kind, (id) => {
-      if (kind === groupKind) addGroup(id); else app.render();
-      if (kind === "worker") openWorkerSheet(app, id);
-      else toast("Chantier créé. Cliquez sur son nom pour régler des tarifs propres à ce chantier.");
-    });
+    const planned = new Set([...app.entries, ...app.plan].map((x) => x.siteId).filter(Boolean));
+    const done = async (id) => {
+      // Un chantier s'inscrit toujours au planning du mois ; un ouvrier seulement dans la vue « Par ouvrier ».
+      try { if (kind === "site") await app.addPlan(id, null); else if (!bySite) await app.addPlan(null, id); }
+      catch (err) { toast("Non enregistré : " + err.message, "error"); }
+      if (kind === "site" && !bySite) ui.groupBy = "site";   // on montre la vue où le chantier apparaît
+      ui.collapsed.delete(id);
+      app.render();
+      if (kind === "worker") { openWorkerSheet(app, id); return; }
+      toast(T`Chantier ajouté au planning de ${monthLc}. Ajoutez-y des ouvriers quand vous voulez.`);
+      const target = document.getElementById("add-" + id);
+      if (target) target.scrollIntoView({ block: "center" });
+    };
+    if (kind === "worker") openNewWorkerDialog(app, done);
+    else openNewSiteDialog(app, done, { existing: activeSites.filter((x) => !planned.has(x.id)), title: T`Ajouter un chantier en ${monthLc}`, okLabel: "Ajouter au planning" });
   }
   const below = h("div", { class: "below" }, groupAdder,
     h("button", { type: "button", class: "btn", id: "copy-rows", onclick: copyPreviousRows }, "Reprendre les lignes du mois précédent"),
@@ -183,14 +208,15 @@ export function renderCalendar(app, root) {
       h("span", { class: "chip saturday" }, "Samedi"), h("span", { class: "chip sunday" }, "Dimanche"),
       h("span", { class: "chip holiday" }, "Férié"), h("span", { class: "chip warn" }, "Tarif manquant")));
 
-  if (!ready) {
+  if (!groupIds.length) {
+    const nothing = !app.ref.sites.length && !app.ref.workers.length;
     root.append(h("div", { class: "empty" },
-      h("p", null, "Pour commencer, créez un chantier et un ouvrier avec les boutons en haut de page. Les tarifs se règlent dans la fiche de l'ouvrier."),
-      h("button", { type: "button", class: "btn ghost small", id: "go-settings", onclick: () => app.go("parametres") }, "Ou tout préparer dans les paramètres")),
+      h("p", null, nothing
+        ? "Pour commencer, ajoutez un chantier avec le bouton en haut de page : il s'inscrit au planning du mois affiché. Ajoutez-y ensuite des ouvriers ; leurs tarifs se règlent dans leur fiche."
+        : bySite ? T`Rien au planning de ${monthLc}. Ajoutez un chantier avec le bouton en haut de page, ou reprenez les lignes du mois précédent.`
+          : T`Aucun ouvrier au planning de ${monthLc}. Ajoutez-en un ci-dessous, ou passez à la vue « Par lieu » pour partir des chantiers.`),
+      nothing ? h("button", { type: "button", class: "btn ghost small", id: "go-settings", onclick: () => app.go("parametres") }, "Ou tout préparer dans les paramètres") : null),
     below);
-  } else if (!groupIds.length) {
-    root.append(h("div", { class: "empty" }, h("p", null, "Aucune heure encodée pour " + app.monthLabel() + ". Ajoutez un premier lieu ou reprenez les lignes du mois précédent.")));
-    root.append(below);
   } else {
     root.append(scroller, below,
       h("p", { class: "muted hint" }, "Tapez les heures dans une case : 8 · 7,5 · 7h30. Entrée ou les flèches pour changer de case. Une case vidée supprime les heures. Cliquez sur le nom d'un ouvrier ou d'un lieu pour régler les tarifs."));
@@ -252,16 +278,15 @@ export function renderCalendar(app, root) {
     const target = document.getElementById(`c-${g}-${c}-${d}`);
     if (target) target.focus();
   }
-  function addRow(g, c) {
-    pins.push({ ...ids(g, c) });
-    savePins(mk, pins);
+  async function addRow(g, c) {
+    const { siteId, workerId } = ids(g, c);
+    try { await app.addPlan(siteId, workerId); } catch (err) { toast("Non enregistré : " + err.message, "error"); }
     ui.collapsed.delete(g);
     app.render();
     focusCell(g, c);
   }
-  function addGroup(g) {
-    pins.push(bySite ? { siteId: g, workerId: null } : { workerId: g, siteId: null });
-    savePins(mk, pins);
+  async function addGroup(g) {
+    try { await app.addPlan(bySite ? g : null, bySite ? null : g); } catch (err) { toast("Non enregistré : " + err.message, "error"); }
     app.render();
     const target = document.getElementById("add-" + g);
     if (target) { target.scrollIntoView({ block: "center" }); target.focus(); }
@@ -277,10 +302,25 @@ export function renderCalendar(app, root) {
       try { for (const e of list) await app.setHours(e.date, e.workerId, e.siteId, 0); }
       catch (err) { toast("Suppression incomplète : " + err.message, "error"); }
     }
-    for (let i = pins.length - 1; i >= 0; i--) if (pins[i].siteId === siteId && pins[i].workerId === workerId) pins.splice(i, 1);
-    // Le groupe reste visible tant qu'on ne quitte pas le mois, même vide.
-    if (!pins.some((p) => p[gKey] === g)) pins.push(bySite ? { siteId: g, workerId: null } : { workerId: g, siteId: null });
-    savePins(mk, pins);
+    try {
+      await app.removePlan((p) => p.siteId === siteId && p.workerId === workerId);
+      // Le chantier (ou l'ouvrier) reste au planning du mois, même sans ligne dessous.
+      await app.addPlan(bySite ? g : null, bySite ? null : g);
+    } catch (err) { toast("Non enregistré : " + err.message, "error"); }
+    app.render();
+  }
+  /** Retire du mois un chantier (ou un ouvrier, selon la vue) avec toutes ses lignes. */
+  async function removeGroup(g) {
+    const list = app.entries.filter((e) => e[gKey] === g);
+    if (list.length) {
+      const total = list.reduce((s, e) => add2(s, Number(e.hours)), 0);
+      const ok = await app.confirm(T`Retirer ${gName(g)} de ${monthLc} et supprimer ses ${fmtNum(total)} h encodées ce mois-ci ?`,
+        { title: "Retirer du planning", okLabel: "Retirer et supprimer les heures", danger: true });
+      if (!ok) return;
+      try { for (const e of list) await app.setHours(e.date, e.workerId, e.siteId, 0); }
+      catch (err) { toast("Suppression incomplète : " + err.message, "error"); }
+    }
+    try { await app.removePlan((p) => p[gKey] === g); } catch (err) { toast("Non enregistré : " + err.message, "error"); }
     app.render();
   }
   async function copyPreviousRows() {
@@ -288,16 +328,15 @@ export function renderCalendar(app, root) {
     if (m < 1) { m = 12; y -= 1; }
     try {
       const prev = await app.store.loadRange(ymd(y, m, 1), ymd(y, m, daysInMonth(y, m)));
-      const have = new Set([...app.entries, ...pins].map((x) => x.siteId + "|" + x.workerId));
-      let added = 0;
-      for (const e of prev.entries) {
-        const key = e.siteId + "|" + e.workerId;
-        if (have.has(key) || !app.ctx.sites.has(e.siteId) || !app.ctx.workers.has(e.workerId)) continue;
-        have.add(key);
-        pins.push({ siteId: e.siteId, workerId: e.workerId });
-        added += 1;
+      const before = app.plan.length;
+      const have = new Set(app.entries.map((x) => x.siteId + "|" + x.workerId));
+      for (const x of [...prev.entries, ...(prev.plan || [])]) {
+        const siteId = x.siteId || null, workerId = x.workerId || null;
+        if ((siteId && !app.ctx.sites.has(siteId)) || (workerId && !app.ctx.workers.has(workerId))) continue;
+        if (have.has(siteId + "|" + workerId)) continue;
+        await app.addPlan(siteId, workerId);
       }
-      savePins(mk, pins);
+      const added = app.plan.length - before;
       toast(added ? T`${added} ligne${added > 1 ? "s" : ""} reprise${added > 1 ? "s" : ""} du mois précédent.` : "Aucune nouvelle ligne à reprendre.");
       if (added) app.render();
     } catch (err) { toast(err.message, "error"); }
