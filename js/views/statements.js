@@ -61,6 +61,7 @@ export function renderStatements(app, root) {
         ["Date", "Jour", "Lieu", "Type de lieu", "Heures", "Tarif", "Montant"],
         ...lines.map((l) => [fmtDate(l.date), DAY_LABELS[l.type], app.siteName(l.siteId), siteType(l.siteId), l.hours, l.rate, l.amount]),
         [], ["Main-d'œuvre", "", "", "", w.hoursTotal, "", w.labour], ["Frais fixes", "", "", "", "", "", w.fixed],
+        ...(w.commission ? [[`dont commission ${fmtNum(w.commissionPct)} %`, "", "", "", "", "", w.commission]] : []),
         ...w.refunds.map((x) => ["Remboursement " + fmtDate(x.date), "", x.siteId ? app.siteName(x.siteId) : "", x.category || "", "", "", Number(x.amount)]),
         ["Total dû", "", "", "", "", "", w.total]])) }, "Exporter en CSV")));
 
@@ -94,6 +95,10 @@ export function renderStatements(app, root) {
       h("table", { class: "list compact" }, h("tbody", null,
         h("tr", null, h("th", { scope: "row" }, "Forfait par jour travaillé"), h("td", null, T`${w.days.size} jour${w.days.size > 1 ? "s" : ""} × ${fmtEur(def.fixedDay || 0)}`), h("td", { class: "num" }, fmtEur(w.fixedDay))),
         h("tr", null, h("th", { scope: "row" }, "Forfait mensuel"), h("td", null, w.days.size ? "Dû : au moins un jour travaillé" : "Non dû : aucun jour travaillé"), h("td", { class: "num" }, fmtEur(w.fixedMonth))),
+        w.commissionPct > 0 ? h("tr", { id: "st-commission" }, h("th", { scope: "row" }, "Commission"),
+          h("td", null, w.commissionBase === "labour" ? T`${fmtNum(w.commissionPct)} % × ${fmtEur(w.commissionOn)} (main-d'œuvre)`
+            : T`${fmtNum(w.commissionPct)} % × ${fmtEur(w.commissionOn)} (total à facturer avant commission)`),
+          h("td", { class: "num" }, fmtEur(w.commission))) : null,
         h("tr", { class: "total" }, h("th", { scope: "row", colspan: "2" }, "Frais fixes"), h("td", { class: "num" }, fmtEur(w.fixed))))),
 
       h("h3", null, "Frais à rembourser"),
@@ -130,7 +135,7 @@ export function renderStatements(app, root) {
         h("td", { class: "num" }, fmtNum(s.hoursTotal)), h("td", { class: "num" }, fmtEur(s.labour)), h("td", { class: "num" }, fmtEur(s.cost)),
         h("td", { class: "num strong" }, fmtEur(s.total)));
       })),
-      h("tfoot", null, h("tr", { class: "total" }, h("th", { scope: "row", colspan: "3" }, "Total"), h("td", { class: "num" }, fmtNum(r2(tot.h))),
+      h("tfoot", null, h("tr", { class: "total" }, h("th", { scope: "row" }, "Total"), h("td", null, ""), h("td", null, ""), h("td", { class: "num" }, fmtNum(r2(tot.h))),
         h("td", { class: "num" }, fmtEur(r2(tot.l))), h("td", { class: "num" }, fmtEur(r2(tot.c))), h("td", { class: "num strong" }, fmtEur(r2(tot.t))))))),
     h("p", { class: "muted hint" }, "Coût = heures payées aux ouvriers sur ce lieu + frais liés au lieu. Les frais fixes des ouvriers ne sont pas répartis par lieu."));
   }

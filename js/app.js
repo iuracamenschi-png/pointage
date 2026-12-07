@@ -1,7 +1,7 @@
 // Démarrage, état partagé et navigation.
 import { createStore, uuid } from "./store.js";
 import { MONTHS, daysInMonth, ymd, makeContext, summarize } from "./calc.js";
-import { h, fill, toast, confirmDialog } from "./ui.js";
+import { h, fill, toast, confirmDialog, PHONE_QUERY } from "./ui.js";
 import { T, tr, LANGS, getLang, setLang, initLang } from "./i18n.js";
 import { renderCalendar } from "./views/calendar.js";
 import { renderDay } from "./views/day.js";
@@ -208,13 +208,18 @@ function renderShell() {
     : h("span", { class: "account" }, h("span", { class: "muted", id: "account-name" }, app.user ? app.user.name || app.user.email : ""),
       h("button", { type: "button", class: "btn ghost small", id: "sign-out", onclick: signOut }, "Déconnexion"));
   const main = h("main", { class: "view", id: "view" });
+  // Sur téléphone, langue, thème et compte se rangent derrière le bouton de menu ; les onglets passent en bas de l'écran.
+  const extra = h("div", { class: "top-extra", id: "top-extra" }, langButton(() => app.render()), themeButton(), account);
+  const menuBtn = h("button", { type: "button", class: "icon-btn menu-btn", id: "menu-btn", "aria-label": "Menu", "aria-expanded": "false", "aria-controls": "top-extra",
+    onclick: () => { menuBtn.setAttribute("aria-expanded", bar.classList.toggle("open") ? "true" : "false"); } });
+  const bar = h("header", { class: "topbar" },
+    h("div", { class: "brand" }, h("span", { class: "brand-line" }, h("span", { class: "brand-name" }, "Pointage")),
+      h("span", { class: "brand-sub" }, "Heures, tarifs et frais")),
+    nav, h("div", { class: "top-right" }, monthNav, statusEl, menuBtn, extra));
   fill(root,
     demo ? h("div", { class: "demo-bar", id: "demo-bar" },
       "Mode démo : les données restent dans ce navigateur, sur cet appareil. Rien n'est partagé ni sauvegardé en ligne.") : null,
-    h("header", { class: "topbar" },
-      h("div", { class: "brand" }, h("span", { class: "brand-line" }, h("span", { class: "brand-name" }, "Pointage")),
-        h("span", { class: "brand-sub" }, "Heures, tarifs et frais")),
-      nav, h("div", { class: "top-right" }, monthNav, statusEl, langButton(() => app.render()), themeButton(), account)),
+    bar,
     main);
   const view = VIEWS.find((v) => v.id === app.view) || VIEWS[0];
   try { view.render(app, main); } catch (e) {
@@ -301,6 +306,12 @@ window.addEventListener("hashchange", () => {
 });
 
 (async function boot() {
+  // Passage téléphone ↔ grand écran (rotation, fenêtre redimensionnée) : l'écran est redessiné, sauf pendant une fenêtre ouverte.
+  if (window.matchMedia) {
+    window.matchMedia(PHONE_QUERY).addEventListener("change", () => {
+      if (document.getElementById("view") && !document.querySelector(".modal-back")) app.render();
+    });
+  }
   try {
     initLang();
     try { const t = localStorage.getItem("pointage-theme"); if (t && !document.documentElement.dataset.theme) document.documentElement.dataset.theme = t; } catch (e) { /* ignoré */ }

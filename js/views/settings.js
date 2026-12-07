@@ -1,7 +1,7 @@
 // Paramètres : ouvriers, lieux, tarifs, jours fériés, données.
 import { T, tr, locale } from "../i18n.js";
 import { DAY_LABELS, DAY_TYPES, belgianHolidays, priceEntry } from "../calc.js";
-import { h, fill, fmtEur, fmtDate, fmtField, readMoney, toast, select, byName, exportText, toCsv, framed, openModal } from "../ui.js";
+import { h, fill, fmtEur, fmtNum, fmtDate, fmtField, readMoney, toast, select, byName, exportText, toCsv, framed, openModal } from "../ui.js";
 import { uuid } from "../store.js";
 import { openWorkerSheet } from "./worker.js";
 import { openSiteSheet } from "./site.js";
@@ -35,7 +35,8 @@ export function renderSettings(app, root) {
     const rows = list.map((w) => {
       const weekday = types.map((t) => ({ t, r: app.ctx.rates.get(w.id + "|" + t.id) }));
       const noRate = weekday.every((x) => !(x.r && x.r.weekday > 0));
-      const fixed = [w.fixedDay > 0 ? T`${fmtEur(w.fixedDay)} / jour` : null, w.fixedMonth > 0 ? T`${fmtEur(w.fixedMonth)} / mois` : null].filter(Boolean).join(" · ");
+      const fixed = [w.fixedDay > 0 ? T`${fmtEur(w.fixedDay)} / jour` : null, w.fixedMonth > 0 ? T`${fmtEur(w.fixedMonth)} / mois` : null,
+        w.commissionPct > 0 ? T`commission ${fmtNum(w.commissionPct)} %` : null].filter(Boolean).join(" · ");
       return h("tr", { tabindex: "0", dataset: { id: w.id }, class: w.active === false ? "inactive" : "",
         onclick: () => open(w.id), onkeydown: (e) => { if (e.key === "Enter") open(w.id); } },
       h("th", { scope: "row" }, h("span", { class: "name-link" }, w.name), noRate ? h("span", { class: "chip warn" }, "Tarifs à renseigner") : null),

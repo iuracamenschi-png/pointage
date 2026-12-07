@@ -2,7 +2,7 @@
 // S'ouvre d'un clic sur son nom, depuis n'importe quel écran. Chaque champ s'enregistre dès qu'on le quitte.
 import { T, tr } from "../i18n.js";
 import { DAY_LABELS, DAY_TYPES } from "../calc.js";
-import { h, fill, fmtEur, fmtNum, fmtField, readMoney, toast, byName, openModal } from "../ui.js";
+import { h, fill, fmtEur, fmtNum, fmtField, readMoney, parseMoney, toast, select, byName, openModal } from "../ui.js";
 import { overrideRow, overrideHead } from "./rategrid.js";
 
 export function openWorkerSheet(app, workerId, opts = {}) {
@@ -24,15 +24,22 @@ export function openWorkerSheet(app, workerId, opts = {}) {
   const activeIn = h("input", { type: "checkbox", id: "ws-active", checked: worker.active !== false });
   const fdIn = h("input", { type: "text", inputmode: "decimal", class: "money", id: "ws-fd", value: fmtField(worker.fixedDay || ""), placeholder: "0" });
   const fmIn = h("input", { type: "text", inputmode: "decimal", class: "money", id: "ws-fm", value: fmtField(worker.fixedMonth || ""), placeholder: "0" });
+  const cpIn = h("input", { type: "text", inputmode: "decimal", class: "money", id: "ws-cp", value: fmtField(worker.commissionPct || ""), placeholder: "0" });
+  const cbIn = select({ id: "ws-cb", value: worker.commissionBase === "labour" ? "labour" : "total" },
+    [{ value: "total", label: "Total à facturer" }, { value: "labour", label: "Main-d'œuvre seule" }]);
   const resetIdentity = () => {
     nameIn.value = worker.name || ""; roleIn.value = worker.role || ""; activeIn.checked = worker.active !== false;
     fdIn.value = fmtField(worker.fixedDay || ""); fmIn.value = fmtField(worker.fixedMonth || "");
+    cpIn.value = fmtField(worker.commissionPct || ""); cbIn.value = worker.commissionBase === "labour" ? "labour" : "total";
   };
   const saveIdentity = tracked(async () => {
     if (!nameIn.value.trim()) { toast("Le nom ne peut pas être vide.", "error"); resetIdentity(); return; }
     const d = readMoney(fdIn, { allowEmpty: false }), m = readMoney(fmIn, { allowEmpty: false });
     if (d === undefined || m === undefined) { resetIdentity(); return; }
-    const next = { ...worker, name: nameIn.value.trim(), role: roleIn.value.trim() || null, fixedDay: d, fixedMonth: m, active: activeIn.checked };
+    const pct = parseMoney(cpIn.value.replace("%", "")) ?? 0;
+    if (Number.isNaN(pct) || pct < 0 || pct > 100) { toast("Commission non valide : un pourcentage entre 0 et 100, par exemple 5 ou 7,5.", "error"); resetIdentity(); return; }
+    const next = { ...worker, name: nameIn.value.trim(), role: roleIn.value.trim() || null, fixedDay: d, fixedMonth: m,
+      commissionPct: pct, commissionBase: cbIn.value === "labour" ? "labour" : "total", active: activeIn.checked };
     try {
       await app.saveRef("workers", next);
       Object.assign(worker, next);
@@ -40,7 +47,7 @@ export function openWorkerSheet(app, workerId, opts = {}) {
       refresh();
     } catch (err) { toast("Non enregistré : " + err.message, "error"); resetIdentity(); }
   });
-  for (const el of [nameIn, roleIn, activeIn, fdIn, fmIn]) el.addEventListener("change", saveIdentity);
+  for (const el of [nameIn, roleIn, activeIn, fdIn, fmIn, cpIn, cbIn]) el.addEventListener("change", saveIdentity);
 
   // ---------------------------------------------------------------- tarifs par type de lieu
   const rateInputs = new Map();
@@ -112,7 +119,11 @@ export function openWorkerSheet(app, workerId, opts = {}) {
       h("div", { class: "form-row" },
         h("div", { class: "field narrow" }, h("label", { for: "ws-fd" }, "Par jour travaillé (€)"), fdIn),
         h("div", { class: "field narrow" }, h("label", { for: "ws-fm" }, "Par mois (€)"), fmIn),
-        h("span", { class: "muted hint" }, "L'un, l'autre ou les deux. Le forfait mensuel est dû dès un jour travaillé dans le mois."))),
+        h("span", { class: "muted hint" }, "L'un, l'autre ou les deux. Le forfait mensuel est dû dès un jour travaillé dans le mois.")),
+      h("div", { class: "form-row" },
+        h("div", { class: "field narrow" }, h("label", { for: "ws-cp" }, "Commission (%)"), cpIn),
+        h("div", { class: "field" }, h("label", { for: "ws-cb" }, "Calculée sur"), cbIn),
+        h("span", { class: "muted hint" }, "La commission s'ajoute à ce qui est dû à l'ouvrier. « Total à facturer » : main-d'œuvre, forfaits et frais à rembourser du mois."))),
     h("section", { class: "sheet-section" },
       h("h3", null, "Identité"),
       h("div", { class: "form-row" },

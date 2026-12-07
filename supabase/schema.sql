@@ -26,6 +26,12 @@ create table if not exists public.workers (
   fixed_month numeric(10,2) not null default 0,  -- forfait mensuel (dû si au moins un jour travaillé)
   active      boolean not null default true
 );
+-- Commission : pourcentage ajouté à ce qui est dû à l'ouvrier, calculé sur le total qu'il facture
+-- avant commission ('total') ou sur la seule main-d'œuvre ('labour').
+alter table public.workers add column if not exists commission_pct numeric(5,2) not null default 0
+  check (commission_pct >= 0 and commission_pct <= 100);
+alter table public.workers add column if not exists commission_base text not null default 'total'
+  check (commission_base in ('total', 'labour'));
 
 -- Tarif horaire d'un ouvrier par type de lieu et par type de jour (montants fixes)
 create table if not exists public.rates (

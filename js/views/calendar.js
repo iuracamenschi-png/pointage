@@ -1,7 +1,7 @@
 // Calendrier du mois : une ligne par lieu et par ouvrier, une colonne par jour.
-import { T, tr, weekdayLetter } from "../i18n.js";
+import { T, tr, weekdayLetter, locale } from "../i18n.js";
 import { DAY_LABELS, WEEKDAY_LETTERS, daysInMonth, ymd, dayType, weekdayOf, priceEntry } from "../calc.js";
-import { h, fmtH, fmtEur, fmtNum, fmtLongDate, parseHours, toast, select, byName } from "../ui.js";
+import { h, fmtH, fmtEur, fmtNum, fmtLongDate, parseHours, toast, select, byName, isPhone } from "../ui.js";
 import { openWorkerSheet } from "./worker.js";
 import { openSiteSheet } from "./site.js";
 import { openNewWorkerDialog, openNewSiteDialog } from "./create.js";
@@ -59,10 +59,17 @@ export function renderCalendar(app, root) {
 
   const n = daysInMonth(app.year, app.month);
   const days = [];
+  const firstOffset = (weekdayOf(ymd(app.year, app.month, 1)) + 6) % 7;   // lundi = 0
   for (let d = 1; d <= n; d++) {
     const date = ymd(app.year, app.month, d);
-    days.push({ d, date, type: dayType(date, app.ctx.holidays), wd: weekdayOf(date) });
+    days.push({ d, date, type: dayType(date, app.ctx.holidays), wd: weekdayOf(date), w: Math.floor((d - 1 + firstOffset) / 7) });
   }
+  // Téléphone : une semaine à la fois (lundi → dimanche). Toutes les colonnes existent, le style masque les autres semaines.
+  const phone = isPhone();
+  const weekCount = days[n - 1].w + 1;
+  ui.weeks = ui.weeks || {};
+  if (ui.weekEdge) { ui.weeks[mk] = ui.weekEdge === "last" ? weekCount - 1 : 0; ui.weekEdge = null; }
+  if (ui.weeks[mk] === undefined || ui.weeks[mk] >= weekCount) ui.weeks[mk] = app.today.startsWith(mk) ? days[Number(app.today.slice(8)) - 1].w : 0;
   const holidayLabel = new Map(app.ref.holidays.map((x) => [x.day, x.label]));
 
   // Lignes à afficher : celles qui ont des heures ce mois + celles ajoutées à la main.
@@ -99,7 +106,7 @@ export function renderCalendar(app, root) {
   const filter = h("input", { type: "search", id: "cal-filter", placeholder: "Filtrer par nom…", value: ui.filter, "aria-label": "Filtrer les lignes",
     oninput: () => { ui.filter = filter.value; applyFilter(); } });
   const toolbar = h("div", { class: "toolbar" },
-    h("h1", null, app.monthLabel()),
+    h("h1", { class: "cal-title" }, app.monthLabel()),
     h("button", { type: "button", class: "btn primary", id: "new-site-btn", onclick: () => createGroup("site") }, "+ Ajouter un chantier"),
     h("button", { type: "button", class: "btn primary", id: "new-worker-btn", onclick: () => createGroup("worker") }, "+ Nouvel ouvrier"),
     h("div", { class: "segmented", role: "group", "aria-label": "Regrouper" }, seg("site", "Par lieu"), seg("worker", "Par ouvrier")),
@@ -109,7 +116,7 @@ export function renderCalendar(app, root) {
 
   // ---------------------------------------------------------------- tableau
   const headRow = h("tr", null, h("th", { class: "name", scope: "col" }, bySite ? "Lieu / ouvrier" : "Ouvrier / lieu"),
-    days.map((x) => h("th", { class: "day " + x.type + (x.date === app.today ? " today" : ""), scope: "col" },
+    days.map((x) => h("th", { class: "day " + x.type + (x.date === app.today ? " today" : ""), scope: "col", dataset: { w: String(x.w) } },
       h("button", { type: "button", class: "day-btn", id: "day-" + x.d,
         title: fmtLongDate(x.date) + (x.type !== "weekday" ? " · " + tr(holidayLabel.get(x.date) || DAY_LABELS[x.type]) : "") + " · " + tr("ouvrir la fiche du jour"),
         onclick: () => { app.day = x.date; app.go("jour"); } },
@@ -119,16 +126,17 @@ export function renderCalendar(app, root) {
   const tbody = h("tbody");
   for (const g of groupIds) {
     const collapsed = ui.collapsed.has(g);
-    const gc = { days: [], h: null, a: null };
+    const gc = { days: [], h: null, a: null, s: null };
     cells.group.set(g, gc);
     const groupRow = h("tr", { class: "group", dataset: { text: gName(g).toLowerCase(), g } },
       h("th", { class: "name", scope: "row" },
         h("button", { type: "button", class: "toggle", "aria-expanded": collapsed ? "false" : "true", "aria-label": (collapsed ? "Déplier " : "Replier ") + gName(g),
           onclick: () => { if (collapsed) ui.collapsed.delete(g); else ui.collapsed.add(g); app.render(); } }, collapsed ? "▸" : "▾"),
         nameNode("g-name", gName(g), groupKind, g), gMeta(g) ? h("span", { class: "meta" }, gMeta(g)) : null,
+        gc.s = h("span", { class: "row-sum" }, ""),
         h("button", { type: "button", class: "row-del", id: "del-" + g, title: "Retirer du planning de ce mois", "aria-label": T`Retirer ${gName(g)} du planning de ce mois`,
           onclick: () => removeGroup(g) }, "×")),
-      days.map((x, i) => (gc.days[i] = h("td", { class: "num " + x.type }, ""))),
+      days.map((x, i) => (gc.days[i] = h("td", { class: "num " + x.type, dataset: { w: String(x.w) } }, ""))),
       gc.h = h("td", { class: "num tot" }, ""), gc.a = h("td", { class: "num amt" }, ""));
     tbody.append(groupRow);
     if (collapsed) continue;
@@ -137,7 +145,7 @@ export function renderCalendar(app, root) {
     for (const c of children) {
       const rowKey = g + "|" + c;
       const r = grid.length;
-      const rc = { h: null, a: null };
+      const rc = { h: null, a: null, s: null };
       cells.row.set(rowKey, rc);
       const rowInputs = days.map((x) => {
         const input = h("input", { type: "text", inputmode: "decimal", autocomplete: "off", class: "cell",
@@ -150,9 +158,10 @@ export function renderCalendar(app, root) {
       tbody.append(h("tr", { class: "row", dataset: { text: (gName(g) + " " + cName(c)).toLowerCase(), g } },
         h("th", { class: "name", scope: "row" },
           nameNode("c-name", cName(c), childKind, c), cMeta(c) ? h("span", { class: "meta" }, cMeta(c)) : null,
+          rc.s = h("span", { class: "row-sum" }, ""),
           h("button", { type: "button", class: "row-del", title: "Retirer cette ligne", "aria-label": T`Retirer ${cName(c)} de ${gName(g)}`,
             onclick: () => removeRow(g, c) }, "×")),
-        days.map((x, i) => h("td", { class: "edit " + x.type + (x.date === app.today ? " today" : "") }, rowInputs[i])),
+        days.map((x, i) => h("td", { class: "edit " + x.type + (x.date === app.today ? " today" : ""), dataset: { w: String(x.w) } }, rowInputs[i])),
         rc.h = h("td", { class: "num tot" }, ""), rc.a = h("td", { class: "num amt" }, "")));
     }
     const used = groups.get(g);
@@ -167,15 +176,41 @@ export function renderCalendar(app, root) {
       } },
     [...candidates.map((o) => ({ value: o.id, label: o.name })), { value: NEW, label: newLabel(childKind) }], bySite ? "+ Ajouter un ouvrier…" : "+ Ajouter un lieu…");
     tbody.append(h("tr", { class: "add-row", dataset: { text: gName(g).toLowerCase(), g } },
-      h("th", { class: "name", scope: "row" }, adder), h("td", { colspan: String(n + 2) }, "")));
+      h("td", { class: "add-cell", colspan: String(n + 3) }, adder)));
   }
 
   const foot = h("tfoot", null, h("tr", { class: "total" }, h("th", { class: "name", scope: "row" }, "Total du jour"),
-    days.map((x, i) => (cells.day[i] = h("td", { class: "num " + x.type }, ""))),
+    days.map((x, i) => (cells.day[i] = h("td", { class: "num " + x.type, dataset: { w: String(x.w) } }, ""))),
     cells.grandH = h("td", { class: "num tot" }, ""), cells.grandA = h("td", { class: "num amt" }, "")));
 
   const table = h("table", { class: "cal", id: "cal" }, h("thead", null, headRow), tbody, foot);
   const scroller = h("div", { class: "cal-scroll", tabindex: "-1" }, table);
+
+  // Semaine affichée sur téléphone : ‹ et › changent de semaine, puis de mois une fois au bord.
+  const weekLabel = h("span", { class: "week-label", id: "week-label" }, "");
+  const weekNav = h("div", { class: "week-nav", id: "week-nav" },
+    h("button", { type: "button", class: "btn", id: "week-prev", "aria-label": "Semaine précédente", onclick: () => moveWeek(-1) }, "‹"),
+    weekLabel,
+    h("button", { type: "button", class: "btn", id: "week-next", "aria-label": "Semaine suivante", onclick: () => moveWeek(1) }, "›"));
+  function showWeek() {
+    const shown = days.filter((x) => x.w === ui.weeks[mk]);
+    table.dataset.week = String(ui.weeks[mk]);
+    // Téléphone : le bandeau d'un chantier et la ligne d'ajout couvrent exactement les colonnes visibles (nom + jours de la semaine).
+    const span = phone ? shown.length + 1 : 0;
+    for (const cell of tbody.querySelectorAll("tr.group > th.name")) cell.colSpan = span || 1;
+    for (const cell of tbody.querySelectorAll("td.add-cell")) cell.colSpan = span || n + 3;
+    // « 7 – 13 décembre 2026 » ; la langue donne la bonne forme du mois (« 13 декабря 2026 г. » en russe).
+    const longDay = (x) => new Date(Date.UTC(app.year, app.month - 1, x.d)).toLocaleDateString(locale(), { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
+    weekLabel.textContent = (shown.length > 1 ? `${shown[0].d} – ` : "") + longDay(shown[shown.length - 1]);
+  }
+  function moveWeek(step) {
+    const w = ui.weeks[mk] + step;
+    if (w < 0) { ui.weekEdge = "last"; app.setMonth(app.year, app.month - 1); return; }
+    if (w >= weekCount) { ui.weekEdge = "first"; app.setMonth(app.year, app.month + 1); return; }
+    ui.weeks[mk] = w;
+    showWeek();
+  }
+  showWeek();
 
   const groupAdder = select({ id: "add-group", class: "adder wide", "aria-label": bySite ? "Ajouter un lieu au mois" : "Ajouter un ouvrier au mois",
     onchange: () => {
@@ -218,7 +253,7 @@ export function renderCalendar(app, root) {
       nothing ? h("button", { type: "button", class: "btn ghost small", id: "go-settings", onclick: () => app.go("parametres") }, "Ou tout préparer dans les paramètres") : null),
     below);
   } else {
-    root.append(scroller, below,
+    root.append(weekNav, scroller, below,
       h("p", { class: "muted hint" }, "Tapez les heures dans une case : 8 · 7,5 · 7h30. Entrée ou les flèches pour changer de case. Une case vidée supprime les heures. Cliquez sur le nom d'un ouvrier ou d'un lieu pour régler les tarifs."));
   }
 
@@ -274,7 +309,9 @@ export function renderCalendar(app, root) {
   }
 
   function focusCell(g, c) {
-    const d = app.today.startsWith(mk) ? Number(app.today.slice(8)) : 1;
+    const shown = days.filter((x) => x.w === ui.weeks[mk]);
+    const d = app.today.startsWith(mk) ? Number(app.today.slice(8)) : phone ? shown[0].d : 1;
+    if (phone && days[d - 1].w !== ui.weeks[mk]) { ui.weeks[mk] = days[d - 1].w; showWeek(); }   // la case visée doit être dans la semaine affichée
     const target = document.getElementById(`c-${g}-${c}-${d}`);
     if (target) target.focus();
   }
@@ -396,11 +433,14 @@ export function renderCalendar(app, root) {
         else input.title = `${tr(fmtEur(p.rate) + "/h")} · ${tr(DAY_LABELS[p.type])} · ${fmtEur(p.amount)}`;
       }
     }
-    for (const [rk, rc] of cells.row) { const s = rowSum.get(rk); rc.h.textContent = s ? fmtNum(s.h) : ""; rc.a.textContent = s ? fmtEur(s.a) : ""; }
+    // Sur téléphone les colonnes de totaux sont masquées : le total du mois est rappelé sous le nom.
+    const sumText = (s) => (s ? `${tr(fmtNum(s.h) + " h")} · ${fmtEur(s.a)}` : "");
+    for (const [rk, rc] of cells.row) { const s = rowSum.get(rk); rc.h.textContent = s ? fmtNum(s.h) : ""; rc.a.textContent = s ? fmtEur(s.a) : ""; rc.s.textContent = sumText(s); }
     for (const [g, gc] of cells.group) {
       const s = groupSum.get(g);
       gc.h.textContent = s ? fmtNum(s.h) : "";
       gc.a.textContent = s ? fmtEur(s.a) : "";
+      gc.s.textContent = sumText(s);
       gc.days.forEach((td, i) => { td.textContent = s && s.days[i] ? fmtNum(s.days[i]) : ""; });
     }
     cells.day.forEach((td, i) => { td.textContent = dayH[i] ? fmtNum(dayH[i]) : ""; });

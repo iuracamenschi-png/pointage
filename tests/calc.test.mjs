@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { belgianHolidays, dayType, makeContext, money, rateFor, summarize, daysInMonth } from "../js/calc.js";
+import { belgianHolidays, dayType, makeContext, money, percentOf, rateFor, summarize, daysInMonth } from "../js/calc.js";
 
 const ref = {
   types: [{ id: "T-ch", name: "Chantier" }, { id: "T-us", name: "Usine" }],
@@ -91,4 +91,31 @@ assert.equal(r.totals.refund, 52.3);
 assert.equal(r.totals.due, 1616 + 75 + 52.3 + 635.63);
 assert.equal(r.totals.siteCost, 322.3);
 assert.equal(r.totals.missing, 2);
+assert.equal(r.totals.commission, 0);
+assert.equal(w1.commission, 0);
+
+// Commission en % : sur le total à facturer avant commission, ou sur la seule main-d'œuvre
+const ctxC = makeContext({ ...ref, workers: [
+  { id: "W-1", name: "Un", fixedDay: 15, fixedMonth: 0, commissionPct: 10, commissionBase: "total" },
+  { id: "W-2", name: "Deux", fixedDay: 0, fixedMonth: 150, commissionPct: 7.5, commissionBase: "labour" },
+  { id: "W-3", name: "Trois", fixedDay: 0, fixedMonth: 0 }] });
+const rc = summarize(ctxC, entries, expenses);
+const c1 = rc.workers.get("W-1");
+assert.equal(c1.commissionOn, 1743.3, "main-d'œuvre 1616 + forfaits 75 + remboursements 52,30");
+assert.equal(c1.commission, 174.33);
+assert.equal(c1.fixed, 249.33, "la commission fait partie des frais fixes");
+assert.equal(c1.total, 1917.63);
+const c2 = rc.workers.get("W-2");
+assert.equal(c2.commissionOn, 485.63, "base : main-d'œuvre seule, sans le forfait mensuel");
+assert.equal(c2.commission, 36.42, "7,5 % de 485,63 = 36,42225");
+assert.equal(c2.total, 672.05);
+assert.equal(rc.workers.get("W-3").commission, 0);
+assert.equal(rc.totals.commission, 210.75);
+assert.equal(rc.totals.fixed, 435.75);
+assert.equal(rc.totals.due, 2589.68);
+assert.equal(rc.totals.labour, r.totals.labour, "la commission ne change pas la main-d'œuvre");
+assert.equal(rc.sites.get("S-a").total, sa.total, "ni le coût des lieux");
+assert.equal(percentOf(1000, 7.5), 75);
+assert.equal(percentOf(0.5, 5), 0.03, "0,025 € arrondi au centime supérieur");
+assert.equal(percentOf(1234.56, 0), 0);
 console.log("calc : tous les tests passent");

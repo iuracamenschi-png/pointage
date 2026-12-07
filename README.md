@@ -18,6 +18,18 @@ Site statique (HTML, CSS, JavaScript, sans étape de compilation) + base de donn
 | **Création rapide** | Depuis le calendrier : « Ajouter un chantier » (nouveau, ou déjà créé) l'inscrit tout de suite au planning du mois affiché ; « Nouvel ouvrier », ou « Créer… » dans les listes d'ajout. La fiche du nouvel ouvrier s'ouvre aussitôt pour régler ses tarifs. Une croix au survol d'une ligne retire un chantier ou un ouvrier du mois. |
 | **Paramètres** | Liste des ouvriers, lieux et types de lieu, grille de tous les tarifs (saisie en masse), jours fériés, exports. |
 
+### Sur téléphone
+
+En dessous de 720 px de large (réglé sur un Samsung Galaxy A55, 412 px ; vérifié jusqu'à 360 px) :
+
+- la barre du haut tient sur une ligne et reste visible ; langue, thème et déconnexion sont derrière le bouton de menu ;
+- les onglets passent en bas de l'écran ;
+- le calendrier montre **une semaine à la fois** (lundi → dimanche), sans défilement horizontal ; ‹ et › changent de
+  semaine, puis de mois une fois au bord ; le total du mois de chaque ligne est rappelé sous le nom ;
+- l'écran « Jour » affiche une carte par ligne d'heures ; les relevés montrent le nom, les heures et le total
+  (le détail s'ouvre en touchant la ligne) ;
+- les fiches ouvrier et lieu s'ouvrent en plein écran.
+
 ## Règles de calcul
 
 - **Type de jour** : férié (liste des jours fériés) > dimanche > samedi > semaine.
@@ -27,7 +39,10 @@ Site statique (HTML, CSS, JavaScript, sans étape de compilation) + base de donn
   3. sinon la ligne est signalée « tarif manquant » et comptée à 0 €.
 - **Montant** d'une ligne = heures × tarif, arrondi au centime.
 - **Frais fixes** d'un ouvrier = forfait par jour travaillé × nombre de jours avec des heures
-  + forfait mensuel s'il a travaillé au moins un jour dans le mois. Les deux se règlent par ouvrier.
+  + forfait mensuel s'il a travaillé au moins un jour dans le mois
+  + commission en % (0 à 100). La commission s'ajoute à ce qui est dû à l'ouvrier ; elle se calcule, au choix
+  dans sa fiche, sur le total qu'il facture avant commission (main-d'œuvre + forfaits + frais à rembourser)
+  ou sur la seule main-d'œuvre. Elle est arrondie au centime, une fois par mois. Tout se règle par ouvrier.
 - **Total dû à un ouvrier** = main-d'œuvre + frais fixes + frais à rembourser.
 - **Coût d'un lieu** = main-d'œuvre prestée sur ce lieu + frais liés à ce lieu.
   Les frais fixes des ouvriers ne sont pas répartis par lieu.
@@ -113,7 +128,8 @@ node ui-test.mjs                  # le site dans Chrome, en mode démo (variable
 
 `db-test.mjs` exécute `schema.sql` sur PGlite avec les rôles `anon` et `authenticated`, puis fait passer
 la couche `SupaStore` du site par un faux client qui traduit ses appels en SQL.
-`ui-test.mjs` rejoue aussi le site en mode en ligne avec un faux client en mémoire (connexion, écrans, colonnes envoyées).
+`ui-test.mjs` rejoue aussi le site en mode en ligne avec un faux client en mémoire (connexion, écrans, colonnes envoyées),
+puis à la taille d'un téléphone (412 × 892 et 360 px de large).
 Ces tests ne remplacent pas un essai sur un vrai projet Supabase : le login et l'API réelle ne sont pas couverts.
 
 ## Fichiers

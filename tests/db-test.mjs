@@ -147,6 +147,20 @@ await store.remove("entries", e0);
 assert.equal((await store.loadRange(e0.date, e0.date)).entries.filter((e) => e.workerId === e0.workerId && e.siteId === e0.siteId).length, 0);
 ok("suppression d'un ouvrier sans heures et d'une ligne d'heures");
 
+// 6 ter. Commission : enregistrée et relue ; valeur par défaut pour un ouvrier créé sans elle ; hors limites refusé
+const wC = { id: crypto.randomUUID(), name: "Avec commission", role: null, fixedDay: 0, fixedMonth: 0, commissionPct: 7.5, commissionBase: "labour", active: true };
+await store.upsert("workers", wC);
+const wD = { id: crypto.randomUUID(), name: "Sans commission", role: null, fixedDay: 0, fixedMonth: 0, active: true };
+await store.upsert("workers", wD);
+ref = await store.loadRef();
+assert.deepEqual(ref.workers.find((x) => x.id === wC.id), wC);
+assert.deepEqual(ref.workers.find((x) => x.id === wD.id), { ...wD, commissionPct: 0, commissionBase: "total" });
+await assert.rejects(store.upsert("workers", { ...wC, commissionPct: 150 }), /check/i);
+await assert.rejects(store.upsert("workers", { ...wC, commissionPct: -1 }), /check/i);
+await assert.rejects(store.upsert("workers", { ...wC, commissionBase: "autre" }), /check/i);
+await store.remove("workers", wC); await store.remove("workers", wD);
+ok("commission : enregistrée, 0 % par défaut, pourcentage hors limites et base inconnue refusés");
+
 // 6 bis. Planning du mois : un chantier s'y inscrit sans ouvrier ; pas de doublon ; réservé aux comptes autorisés
 const siteP = { id: crypto.randomUUID(), name: "Chantier planifié", client: null, typeId: ref.types[0].id, active: true };
 const wP = { id: crypto.randomUUID(), name: "Ouvrier planifié", role: null, fixedDay: 0, fixedMonth: 0, active: true };

@@ -153,6 +153,16 @@ check("repère tarif propre", !(await page.$eval(`#ws-sites tr[data-site="${ids.
 await shot("05-fiche-ouvrier"); await noLeak("fiche ouvrier");
 await page.click(`#ws-sites tr[data-site="${ids.alpha}"] button.icon-btn`); await settle(); await sleep(100);
 check("retour au tarif de base", (await text("#ws-total")) === "total dû " + eur(252.5) && (await page.evaluate((k) => window.pointage.ctx.siteRates.has(k), `${w5.id}|${ids.alpha}`)) === false, await text("#ws-total"));
+// commission : 10 % du total à facturer (240 + 12,50) = 25,25 ; puis 10 % de la seule main-d'œuvre (240) = 24
+await page.click("#ws-cp"); await page.keyboard.type("10"); await page.keyboard.press("Tab"); await settle();
+check("commission sur le total à facturer", (await text("#ws-total")) === "total dû " + eur(277.75), await text("#ws-total"));
+await page.select("#ws-cb", "labour"); await settle();
+check("commission sur la main-d'œuvre seule", (await text("#ws-total")) === "total dû " + eur(276.5), await text("#ws-total"));
+await page.$eval("#ws-cp", (el) => { el.value = "150"; el.dispatchEvent(new Event("change", { bubbles: true })); }); await settle();
+check("commission au-delà de 100 % refusée", (await page.$eval("#ws-cp", (el) => el.value)) === "10" && (await page.evaluate((id) => window.pointage.ctx.workers.get(id).commissionPct, w5.id)) === 10);
+await shot("05b-fiche-commission"); await noLeak("fiche avec commission");
+await page.$eval("#ws-cp", (el) => { el.value = ""; el.dispatchEvent(new Event("change", { bubbles: true })); }); await settle();
+check("commission retirée dans la fiche", (await text("#ws-total")) === "total dû " + eur(252.5), await text("#ws-total"));
 await page.click("#ws-close"); await sleep(200);
 check("calendrier rafraîchi après la fiche", await page.$eval("#missing-alert", (el) => el.hidden));
 check("case plus signalée", !(await page.$eval(`#c-${ids.alpha}-${w5.id}-7`, (el) => el.classList.contains("warn"))));
@@ -230,6 +240,17 @@ await shot("07-releves"); await noLeak("relevés");
 await page.click(`#st-workers tr[data-id="${w1.id}"]`); await page.waitForSelector("#statement");
 check("détail ouvrier 1", (await text("#st-worker-total")) === eur(4059.4), await text("#st-worker-total"));
 check("mention tarif du lieu", (await page.$eval("#statement", (el) => el.textContent)).includes("tarif du lieu"));
+// commission dans le relevé : 10 % du total à facturer (4 059,40) = 405,94
+await page.click("#st-sheet"); await page.waitForSelector("#worker-sheet");
+await page.click("#ws-cp"); await page.keyboard.type("10"); await page.keyboard.press("Tab"); await settle();
+await page.click("#ws-close"); await sleep(250);
+check("relevé : ligne de commission", (await text("#st-commission")).includes("10 %") && (await text("#st-commission")).includes(eur(405.94)) && (await text("#st-worker-total")) === eur(4465.34),
+  (await page.$("#st-commission")) ? await text("#st-commission") : "ligne absente");
+await noLeak("relevé avec commission"); await shot("08b-releve-commission");
+await page.click("#st-sheet"); await page.waitForSelector("#worker-sheet");
+await page.$eval("#ws-cp", (el) => { el.value = ""; el.dispatchEvent(new Event("change", { bubbles: true })); }); await settle();
+await page.click("#ws-close"); await sleep(250);
+check("relevé : commission retirée", (await page.$("#st-commission")) === null && (await text("#st-worker-total")) === eur(4059.4), await text("#st-worker-total"));
 await shot("08-releve-ouvrier"); await noLeak("relevé ouvrier");
 await page.click("#st-back"); await page.click("#st-lieux"); await page.waitForSelector("#st-sites");
 const siteTotal = await page.evaluate(() => { const a = window.pointage; let t = 0; for (const s of a.summary.sites.values()) t += s.total; return Math.round(t * 100) / 100; });
@@ -301,7 +322,7 @@ check("pas d'injection", !(await page.evaluate(() => window.__xss)) && (await pa
 await page.click("#ws-close"); await sleep(100);
 
 // --- 9 bis. Russe : tout l'écran change de langue, sans reste de français
-const leftovers = () => page.evaluate(() => {
+const leftovers = (pg = page) => pg.evaluate(() => {
   const a = window.pointage, data = new Set();
   for (const w of a.ref.workers) { data.add(w.name); if (w.role) data.add(w.role); }
   for (const x of a.ref.sites) { data.add(x.name); if (x.client) data.add(x.client); }
@@ -316,7 +337,7 @@ const leftovers = () => page.evaluate(() => {
   for (const el of document.body.querySelectorAll("[title], [aria-label], [placeholder]")) for (const k of ["title", "aria-label", "placeholder"]) test(el.getAttribute(k));
   return [...bad];
 });
-const ru = async (where) => { const bad = await leftovers(); check("russe complet : " + where, bad.length === 0, JSON.stringify(bad.slice(0, 15))); };
+const ru = async (where, pg = page) => { const bad = await leftovers(pg); check("russe complet : " + where, bad.length === 0, JSON.stringify(bad.slice(0, 15))); };
 await page.click("#tab-calendrier"); await page.waitForSelector("#cal");
 await page.click("#lang-toggle"); await page.waitForSelector("#cal");
 check("russe : mois, unité et langue de la page", (await text("#month-label")) === "Декабрь 2026" && (await text("#kpi-hours")).endsWith(" ч") && (await page.evaluate(() => document.documentElement.lang)) === "ru", await text("#month-label"));
@@ -496,6 +517,15 @@ check("en ligne : chantier sans ouvrier toujours affiché après rechargement", 
 await p2.click("#del-" + sB); await settle2(); await sleep(100);
 check("en ligne : chantier retiré du mois", (await p2.$(`#cal tr.group[data-g="${sB}"]`)) === null
   && !(await p2.evaluate(() => JSON.parse(sessionStorage.getItem("fake-db")).plan)).some((r) => r.site_id === sB));
+// commission : envoyée à la base sous ses noms de colonnes ; 400 de main-d'œuvre + 100 de forfait + 5 % de 400 = 520
+await p2.click(`#cal button.name-link[data-worker="${o.w}"]`); await p2.waitForSelector("#worker-sheet");
+await p2.click("#ws-cp"); await p2.keyboard.type("5"); await p2.keyboard.press("Tab"); await settle2();
+await p2.select("#ws-cb", "labour"); await settle2();
+const wDb = (await p2.evaluate(() => JSON.parse(sessionStorage.getItem("fake-db")).workers))[0];
+check("en ligne : commission enregistrée dans ses colonnes", wDb.commission_pct === 5 && wDb.commission_base === "labour" && !("commissionPct" in wDb), JSON.stringify(wDb));
+check("en ligne : total avec commission", (await t2("#ws-total")) === "total dû " + eur(520), await t2("#ws-total"));
+await p2.$eval("#ws-cp", (el) => { el.value = ""; el.dispatchEvent(new Event("change", { bubbles: true })); }); await settle2();
+await p2.click("#ws-close"); await sleep(150);
 await noLeak("calendrier en ligne", p2);
 await p2.screenshot({ path: new URL("shots/15-en-ligne.png", import.meta.url).pathname });
 // comptes : un administrateur crée un compte avec identifiant et mot de passe ; la personne se connecte avec
@@ -536,6 +566,99 @@ await p2.waitForSelector("#fatal");
 check("en ligne : compte non autorisé arrêté", (await t2("#fatal-message")).includes("n'est pas autorisé") && (await p2.$("#fatal-signout")) !== null, await t2("#fatal-message"));
 const seen2 = await p2.evaluate(() => [...window.__i18nCollect]);
 await ctx2.close();
+
+// --- 12. Vue téléphone : écran du Samsung Galaxy A55 (412 × 892), puis 360 px de large
+const ctx3 = await browser.createBrowserContext();
+const p3 = await ctx3.newPage();
+await p3.setViewport({ width: 412, height: 892, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
+p3.on("pageerror", (e) => problems.push("pageerror (téléphone): " + e.message));
+await p3.setRequestInterception(true);
+p3.on("request", (req) => (req.url().endsWith("/js/config.js")
+  ? req.respond({ contentType: "text/javascript", body: 'window.POINTAGE_CONFIG = { supabaseUrl: "", supabaseKey: "" };' }) : req.continue()));
+await p3.goto(URL0, { waitUntil: "networkidle2" });
+await p3.evaluate(async () => { const a = window.pointage; a.store.seedExample(2026, 12); a.today = "2026-12-07"; a.day = "2026-12-07"; await a.loadRef(); await a.setMonth(2026, 12); });
+await p3.waitForSelector("#cal");
+const t3 = (sel) => p3.$eval(sel, (el) => el.textContent.replace(/[  ]/g, " ").trim());
+const settle3 = async () => { await p3.evaluate(() => window.pointage.queue); await sleep(60); };
+const fits = (pg) => pg.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
+const barTop = () => p3.$eval(".topbar", (el) => Math.round(el.getBoundingClientRect().top));
+const shownDays = () => p3.$$eval("#cal thead th.day", (l) => l.filter((el) => el.offsetParent !== null).map((el) => el.textContent.replace(/\D/g, "")));
+check("téléphone : la page ne dépasse pas l'écran", await fits(p3));
+check("téléphone : semaine en cours affichée, 7 jours", (await shownDays()).join(",") === "7,8,9,10,11,12,13" && (await t3("#week-label")) === "7 – 13 décembre 2026", (await shownDays()).join(","));
+check("téléphone : colonnes de totaux masquées, total sous le nom", (await p3.$eval("#cal thead th.amt", (el) => el.offsetParent === null))
+  && (await p3.$eval("#cal tr.row .row-sum", (el) => el.offsetParent !== null && /h · .*€/.test(el.textContent))));
+check("téléphone : bandeau du chantier sur toute la largeur", await p3.$eval("#cal tr.group th.name", (el) => el.colSpan === 8 && el.getBoundingClientRect().width > 400));
+// la barre du haut reste visible quand on fait défiler, les onglets restent en bas
+await p3.evaluate(() => window.scrollTo(0, 600)); await sleep(150);
+check("téléphone : barre du haut toujours visible", (await barTop()) === 0, String(await barTop()));
+check("téléphone : onglets fixés en bas", await p3.$eval("#tab-jour", (el) => { const r = el.getBoundingClientRect(); return Math.abs(r.bottom - window.innerHeight) < 2 && r.width > 70; }));
+check("téléphone : en-tête des jours sous la barre", await p3.$eval('#cal thead th.day[data-w="1"]', (el) => Math.abs(el.getBoundingClientRect().top - document.querySelector(".topbar").getBoundingClientRect().bottom) < 2));
+await p3.screenshot({ path: new URL("shots/20-telephone-calendrier.png", import.meta.url).pathname });
+await p3.evaluate(() => window.scrollTo(0, 0));
+// saisie dans la semaine affichée
+const phoneIds = await p3.evaluate(() => { const a = window.pointage; return { s: a.ref.sites.find((x) => x.name.startsWith("Usine")).id, w: a.ref.workers.find((x) => x.name === "Ouvrier exemple 1").id }; });
+const dueBefore = await t3("#kpi-due");
+await p3.click(`#c-${phoneIds.s}-${phoneIds.w}-8`); await p3.keyboard.type("2"); await p3.keyboard.press("Enter"); await settle3();
+check("téléphone : heures saisies dans la semaine", (await p3.evaluate((o) => window.pointage.entries.some((e) => e.date === "2026-12-08" && e.siteId === o.s && e.workerId === o.w && Number(e.hours) === 2), phoneIds))
+  && (await t3("#kpi-due")) !== dueBefore);
+// semaines : suivante, puis jusqu'au mois suivant, puis retour
+await p3.click("#week-next"); await sleep(80);
+check("téléphone : semaine suivante", (await shownDays()).join(",") === "14,15,16,17,18,19,20" && (await t3("#week-label")) === "14 – 20 décembre 2026");
+await p3.click("#week-next"); await p3.click("#week-next"); await sleep(80);
+check("téléphone : dernière semaine, 4 jours, bandeau ajusté", (await shownDays()).join(",") === "28,29,30,31" && (await p3.$eval("#cal tr.group th.name", (el) => el.colSpan === 5)) && (await fits(p3)));
+await p3.click("#week-next"); await sleep(250);
+check("téléphone : après la dernière semaine, mois suivant", (await t3("#month-label")) === "Janvier 2027" && (await p3.evaluate(() => window.pointage.ui.cal.weeks["2027-01"])) === 0);
+await p3.evaluate(() => window.pointage.setMonth(2026, 12)); await p3.waitForSelector("#cal");
+await p3.click("#week-prev"); await sleep(80); await p3.click("#week-prev"); await sleep(80); await p3.click("#week-prev"); await sleep(80);
+check("téléphone : retour à la semaine du 7", (await t3("#week-label")) === "7 – 13 décembre 2026", await t3("#week-label"));
+// ajout d'un chantier : il apparaît et la barre du haut reste en place
+await p3.click("#new-site-btn"); await p3.waitForSelector("#ns-name");
+await p3.type("#ns-name", "Chantier du téléphone"); await p3.click("#ns-submit"); await settle3(); await sleep(400);
+const sTel = await p3.evaluate(() => window.pointage.ref.sites.find((x) => x.name === "Chantier du téléphone").id);
+check("téléphone : chantier ajouté visible, barre toujours en haut", (await p3.$(`#cal tr.group[data-g="${sTel}"]`)) !== null && (await barTop()) <= 45, String(await barTop()));
+await p3.select("#add-" + sTel, phoneIds.w); await p3.waitForSelector(`#c-${sTel}-${phoneIds.w}-7`); await sleep(150);
+check("téléphone : ouvrier ajouté, curseur dans la semaine affichée", (await p3.evaluate(() => document.activeElement.id)) === `c-${sTel}-${phoneIds.w}-7`, await p3.evaluate(() => document.activeElement.id));
+await p3.evaluate(() => document.activeElement.blur());
+// menu : langue, thème
+check("téléphone : langue et thème rangés derrière le menu", await p3.$eval("#lang-toggle", (el) => el.offsetParent === null));
+await p3.evaluate(() => window.scrollTo(0, 0)); await p3.click("#menu-btn"); await sleep(80);
+check("téléphone : menu ouvert", (await p3.$eval("#lang-toggle", (el) => el.offsetParent !== null)) && (await p3.$eval("#menu-btn", (el) => el.getAttribute("aria-expanded"))) === "true");
+await p3.click("#lang-toggle"); await p3.waitForSelector("#cal");
+await ru("calendrier sur téléphone", p3);
+check("téléphone : onglets russes sans débordement", await fits(p3));
+await p3.screenshot({ path: new URL("shots/21-telephone-russe.png", import.meta.url).pathname });
+await p3.click("#menu-btn"); await sleep(80); await p3.click("#lang-toggle"); await p3.waitForSelector("#cal");
+// chaque écran tient dans la largeur
+for (const tab of ["jour", "frais", "releves", "parametres"]) {
+  await p3.click("#tab-" + tab); await sleep(200);
+  check("téléphone : écran « " + tab + " » sans débordement", await fits(p3));
+  if ((await leaks(p3)).length) check("téléphone : texte parasite sur " + tab, false, (await leaks(p3)).join(" | "));
+}
+await p3.click("#tab-jour"); await p3.waitForSelector("#day-table");
+check("téléphone : jour en cartes", await p3.$eval("#day-table tbody tr", (el) => getComputedStyle(el).display === "grid" && el.getBoundingClientRect().width <= window.innerWidth));
+await p3.screenshot({ path: new URL("shots/22-telephone-jour.png", import.meta.url).pathname });
+await p3.click("#tab-releves"); await p3.waitForSelector("#st-workers");
+check("téléphone : relevés réduits au nom, aux heures et au total", (await p3.$$eval("#st-workers thead th", (l) => l.filter((el) => el.offsetParent !== null).map((el) => el.textContent))).join("|") === "Ouvrier|Total h|Total dû");
+// fiche en plein écran, titre toujours visible
+await p3.click("#tab-calendrier"); await p3.waitForSelector("#cal");
+await p3.evaluate(() => document.querySelector("#cal tr.row button.name-link").click()); await p3.waitForSelector("#worker-sheet"); await sleep(150);
+check("téléphone : fiche en plein écran", await p3.$eval("#worker-sheet", (el) => { const r = el.getBoundingClientRect(); return Math.round(r.width) === window.innerWidth && Math.round(r.left) === 0; }));
+await p3.evaluate(() => document.querySelector(".modal-back").scrollTo(0, 900)); await sleep(120);
+check("téléphone : titre de la fiche toujours visible", await p3.$eval("#worker-sheet .modal-head", (el) => Math.round(el.getBoundingClientRect().top) === 0));
+check("téléphone : fiche sans débordement", await p3.$eval(".modal-back", (el) => el.scrollWidth <= el.clientWidth));
+await p3.screenshot({ path: new URL("shots/23-telephone-fiche.png", import.meta.url).pathname });
+await p3.evaluate(() => document.querySelector("#worker-sheet .modal-head button").click()); await sleep(200);
+// écran étroit (360 px) et retour en grand écran
+await p3.setViewport({ width: 360, height: 740, isMobile: true, hasTouch: true, deviceScaleFactor: 2 }); await sleep(300);
+await p3.waitForSelector("#cal");
+check("téléphone étroit : tout tient en 360 px", (await fits(p3)) && (await shownDays()).length === 7);
+await ctx3.close();
+// le grand écran garde la grille du mois entier
+await page.setViewport({ width: 1500, height: 950 }); await sleep(250);
+await page.evaluate(async () => { const a = window.pointage; a.go("calendrier"); await a.setMonth(2026, 12); }); await page.waitForSelector("#cal");
+check("retour en grand écran : la barre reprend sa forme", await page.$eval("#tab-jour", (el) => el.getBoundingClientRect().top < 120));
+check("grand écran : mois entier, pas de vue par semaine", (await page.$$eval("#cal thead th.day", (l) => l.filter((el) => el.offsetParent !== null).length)) === 31
+  && (await page.$eval("#week-nav", (el) => el.offsetParent === null)) && (await page.$eval("#menu-btn", (el) => el.offsetParent === null)));
 
 const seen = new Set([...(await page.evaluate(() => [...window.__i18nCollect])), ...seen2]);
 if (process.env.COLLECT) (await import("node:fs")).writeFileSync(process.env.COLLECT, JSON.stringify([...seen].sort(), null, 0));

@@ -79,6 +79,10 @@ export function parseMoney(text) {
   return Math.round(Number(s.replace(",", ".")) * 100) / 100;
 }
 
+/** Largeur d'un téléphone : même seuil que la feuille de style. */
+export const PHONE_QUERY = "(max-width: 720px)";
+export const isPhone = () => typeof window !== "undefined" && !!window.matchMedia && window.matchMedia(PHONE_QUERY).matches;
+
 export const byName = (a, b) => (a.name || "").localeCompare(b.name || "", "fr", { sensitivity: "base", numeric: true });
 
 /** Vrai si la page est affichée dans un cadre (aperçu) : impression et téléchargement y sont bloqués. */

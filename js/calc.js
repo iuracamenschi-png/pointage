@@ -35,6 +35,12 @@ export function money(hours, rate) {
 }
 
 const add = (a, b) => Math.round((a + b) * 100) / 100;
+/** montant × pourcentage, arrondi au centime (en entiers : centimes × centièmes de %). */
+export function percentOf(amount, pct) {
+  const cents = Math.round((Number(amount) || 0) * 100);
+  const hundredths = Math.round((Number(pct) || 0) * 100);
+  return Math.round((cents * hundredths) / 10000) / 100;
+}
 const num = (v) => (v === null || v === undefined || v === "" ? 0 : Number(v) || 0);
 
 export function makeContext(ref) {
@@ -74,7 +80,9 @@ const emptyHours = () => ({ weekday: 0, saturday: 0, sunday: 0, holiday: 0 });
 /**
  * Synthèse d'une période (en pratique un mois).
  * Frais fixes d'un ouvrier : forfait par jour travaillé × nombre de jours avec des heures,
- * plus forfait mensuel s'il a travaillé au moins un jour dans la période.
+ * plus forfait mensuel s'il a travaillé au moins un jour dans la période,
+ * plus commission : un pourcentage du montant qu'il facture avant commission
+ * (main-d'œuvre + forfaits + frais à rembourser) ou, selon sa fiche, de la seule main-d'œuvre.
  * Un frais « à rembourser » s'ajoute à ce qui est dû à l'ouvrier ; tout frais lié à un lieu
  * s'ajoute au coût de ce lieu.
  */
@@ -84,7 +92,8 @@ export function summarize(ctx, entries, expenses) {
   const W = (id) => {
     if (!workers.has(id)) {
       workers.set(id, { hours: emptyHours(), hoursTotal: 0, labour: 0, byType: new Map(), bySite: new Map(),
-        days: new Set(), missing: 0, lines: [], fixedDay: 0, fixedMonth: 0, fixed: 0, refunds: [], refund: 0, total: 0 });
+        days: new Set(), missing: 0, lines: [], fixedDay: 0, fixedMonth: 0, commissionPct: 0, commissionBase: "total", commissionOn: 0, commission: 0,
+        fixed: 0, refunds: [], refund: 0, total: 0 });
     }
     return workers.get(id);
   };
@@ -136,19 +145,25 @@ export function summarize(ctx, entries, expenses) {
     }
   }
 
-  const totals = { hours: emptyHours(), hoursTotal: 0, labour: 0, fixed: 0, refund: 0, due: 0, siteCost: 0, missing: 0 };
+  const totals = { hours: emptyHours(), hoursTotal: 0, labour: 0, fixed: 0, commission: 0, refund: 0, due: 0, siteCost: 0, missing: 0 };
   for (const [id, w] of workers) {
     const def = ctx.workers.get(id) || {};
     const n = w.days.size;
     w.fixedDay = money(n, num(def.fixedDay));
     w.fixedMonth = n > 0 ? num(def.fixedMonth) : 0;
-    w.fixed = add(w.fixedDay, w.fixedMonth);
+    const flat = add(w.fixedDay, w.fixedMonth);
+    w.commissionPct = num(def.commissionPct);
+    w.commissionBase = def.commissionBase === "labour" ? "labour" : "total";
+    w.commissionOn = w.commissionBase === "labour" ? w.labour : add(add(w.labour, flat), w.refund);
+    w.commission = w.commissionPct > 0 ? percentOf(w.commissionOn, w.commissionPct) : 0;
+    w.fixed = add(flat, w.commission);
     w.total = add(add(w.labour, w.fixed), w.refund);
     w.lines.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
     for (const t of DAY_TYPES) totals.hours[t] = add(totals.hours[t], w.hours[t]);
     totals.hoursTotal = add(totals.hoursTotal, w.hoursTotal);
     totals.labour = add(totals.labour, w.labour);
     totals.fixed = add(totals.fixed, w.fixed);
+    totals.commission = add(totals.commission, w.commission);
     totals.refund = add(totals.refund, w.refund);
     totals.due = add(totals.due, w.total);
     totals.missing += w.missing;

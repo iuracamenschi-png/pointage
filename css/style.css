@@ -173,7 +173,7 @@ table.cal { border-collapse: separate; border-spacing: 0; font-size: 13px; font-
 .cal tr.group:hover .row-del, .cal tr.group .row-del:focus-visible { opacity: 1; }
 .cal tr.group .row-del:hover { color: var(--bad); }
 /* Écrans tactiles : pas de survol, la croix reste visible. */
-@media (hover: none) { .cal .row-del { opacity: .6; } }
+@media (hover: none) { .cal tr.row .row-del, .cal tr.group .row-del { opacity: .6; } }
 .cal td.edit { padding: 0; }
 .cal td.edit.today { box-shadow: inset 1px 0 0 var(--accent), inset -1px 0 0 var(--accent); }
 .cal input.cell { width: 100%; height: 30px; min-height: 0; border: 0; border-radius: 0; background: transparent; text-align: center; padding: 0; font-variant-numeric: tabular-nums; }
@@ -181,8 +181,11 @@ table.cal { border-collapse: separate; border-spacing: 0; font-size: 13px; font-
 .cal input.cell:focus { outline: 2px solid var(--accent); outline-offset: -2px; background: var(--surface); }
 input.cell.warn { background: var(--warn-bg); color: var(--warn); font-weight: 600; box-shadow: inset 0 -2px 0 var(--warn); }
 input.cell.wide { width: 74px; border: 1px solid var(--line); border-radius: 6px; text-align: right; padding: 4px 8px; }
-.cal tr.add-row th.name { padding-left: 30px; }
-.cal tr.add-row td { background: var(--surface); }
+.cal tr.add-row td.add-cell { background: var(--surface); padding: 0 8px 0 30px; text-align: left; }
+.cal tr.add-row select.adder { position: sticky; left: 30px; width: 212px; }
+/* Total du mois rappelé sous le nom, semaine affichée, bouton de menu : réservés au téléphone. */
+.row-sum, .week-nav, .menu-btn { display: none; }
+.top-extra { display: contents; }
 select.adder { border-style: dashed; color: var(--muted); min-height: 26px; padding: 2px 6px; width: 100%; font-size: 12px; background: transparent; }
 select.adder.wide { width: auto; min-width: 260px; min-height: 34px; font-size: 14px; padding: 6px 9px; background: var(--surface); }
 
@@ -247,20 +250,167 @@ table.sheet-table { width: 100%; }
 .login-card h1 .brand-name { color: var(--brand); }
 .login-card .field input { width: 100%; }
 
+/* ------------------------------------------------------------ téléphone
+   Réglé sur un écran de 412 px de large (Samsung Galaxy A55), vérifié de 360 à 430 px.
+   Barre du haut sur une ligne et toujours visible, onglets en bas, calendrier une semaine à la fois. */
 @media (max-width: 720px) {
-  .view { padding: 14px 16px; }
-  .topbar { padding: 8px 16px; }
-  .top-right { margin-left: 0; }
-  h1 { font-size: 25px; }
-  .topbar { position: static; }
-  .cal th.name { min-width: 150px; width: 150px; max-width: 150px; }
-  .cal .tot, .cal .amt { right: auto; box-shadow: none; }
-  .field, .field.narrow { width: 100%; }
-  .modal-back { padding: 12px 8px; }
-  .modal-actions { flex-wrap: wrap; }
-  .sheet-table input.money { width: 58px !important; }
-  .sheet .field.narrow { width: 100%; }
+  :root { --bar-h: 53px; --nav-h: 58px; }
+  body { font-size: 15px; }
+  h1 { font-size: 22px; }
+  input[type="text"], input[type="search"], input[type="date"], input[type="email"], input[type="password"], select, textarea { font-size: 16px; min-height: 42px; }
+  .btn { padding: 9px 16px; min-height: 42px; }
+  .btn.small { padding: 6px 12px; min-height: 36px; font-size: 13px; }
+  .icon-btn { width: 40px; height: 40px; }
+  .seg { padding: 8px 13px; }
+
+  /* Barre du haut */
+  .demo-bar { padding: 5px 12px; font-size: 12px; }
+  .topbar { position: sticky; top: 0; padding: 6px 6px 6px 12px; gap: 2px 4px; min-height: var(--bar-h); }
+  .brand-sub { display: none; }
+  .brand-line { font-size: 18px; }
+  .top-right { display: contents; }
+  .month-nav { margin-left: auto; gap: 0; }
+  .month-label { min-width: 0; padding: 0 2px; font-size: 15px; white-space: nowrap; }
+  .save-state { min-width: 0; font-size: 0; gap: 0; padding: 0 4px; }
+  .save-state[data-state="error"] { font-size: 12px; gap: 6px; order: 8; flex-basis: 100%; }
+  .menu-btn { display: inline-flex; align-items: center; justify-content: center; }
+  .menu-btn::before { content: ""; width: 18px; height: 2px; border-radius: 1px; background: currentColor; box-shadow: 0 -6px 0 currentColor, 0 6px 0 currentColor; }
+  .top-extra { display: none; order: 9; flex-basis: 100%; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px 6px 4px 0; }
+  .topbar.open .top-extra { display: flex; }
+  .top-extra .account { margin-left: auto; }
+
+  /* Onglets en bas de l'écran */
+  .tabs { position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 0; overflow: visible; max-width: none;
+    background: var(--bar); border-top: 1px solid var(--bar-line); padding-bottom: env(safe-area-inset-bottom, 0px); }
+  .tab { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; min-width: 0; min-height: var(--nav-h); padding: 6px 2px;
+    font-size: 11px; border-bottom: 0; border-top: 2px solid transparent; }
+  .tab.active { border-top-color: var(--brand-light); }
+  .tab::before { content: ""; width: 22px; height: 22px; background: currentColor; -webkit-mask: var(--icon) center / contain no-repeat; mask: var(--icon) center / contain no-repeat; }
+  #tab-calendrier { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='5' width='18' height='16' rx='2'/%3E%3Cpath d='M3 10h18M8 3v4M16 3v4'/%3E%3C/svg%3E"); }
+  #tab-jour { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='M12 7v5l3 2'/%3E%3C/svg%3E"); }
+  #tab-frais { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 3h12v18l-3-2-3 2-3-2-3 2z'/%3E%3Cpath d='M9 8h6M9 12h6'/%3E%3C/svg%3E"); }
+  #tab-releves { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 3h7l4 4v14H7z'/%3E%3Cpath d='M14 3v4h4M10 12h5M10 16h5'/%3E%3C/svg%3E"); }
+  #tab-parametres { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 7h10M18 7h2M4 17h2M10 17h10'/%3E%3Ccircle cx='16' cy='7' r='2'/%3E%3Ccircle cx='8' cy='17' r='2'/%3E%3C/svg%3E"); }
+  .view { padding: 10px 8px calc(var(--nav-h) + 24px + env(safe-area-inset-bottom, 0px)); gap: 10px; }
+  .toast { bottom: calc(var(--nav-h) + 14px + env(safe-area-inset-bottom, 0px)); max-width: calc(100vw - 24px); width: max-content; }
+
+  /* Calendrier */
+  .cal-title { display: none; }
+  .toolbar { gap: 8px; }
+  .toolbar .btn.primary { flex: 1 1 40%; min-width: 0; padding-left: 8px; padding-right: 8px; overflow: hidden; text-overflow: ellipsis; }
+  .toolbar .segmented { flex: 0 0 auto; }
+  .toolbar input[type="search"] { flex: 1 1 110px; min-width: 0; width: auto; }
+  .kpis { display: flex; overflow-x: auto; gap: 8px; margin: 0 -8px; padding: 0 8px 2px; scrollbar-width: none; scroll-snap-type: x proximity; }
+  .kpis::-webkit-scrollbar { display: none; }
+  .kpi { flex: 0 0 auto; min-width: 128px; padding: 8px 12px; border-radius: 12px; scroll-snap-align: start; }
+  .kpi.strong { order: -1; }
+  .kpi-label { font-size: 10px; white-space: nowrap; }
+  .kpi-value { font-size: 18px; white-space: nowrap; }
+  .kpi-sub { font-size: 11px; white-space: nowrap; }
+
+  .week-nav { display: flex; align-items: center; gap: 8px; }
+  .week-nav .btn { flex: 0 0 48px; padding: 0; font-size: 20px; line-height: 1; }
+  .week-label { flex: 1; text-align: center; font-weight: 600; }
+
+  .cal-scroll { overflow: visible; max-height: none; margin: 0 -8px; border-left: 0; border-right: 0; border-radius: 0; }
+  table.cal { width: 100%; table-layout: fixed; }
+  .cal th, .cal td { height: 46px; }
+  .cal thead th { top: var(--bar-h); }
+  .cal tfoot th, .cal tfoot td { position: static; }
+  .cal th.name { position: relative; left: auto; width: 36%; min-width: 0; max-width: none; padding: 3px 6px; white-space: normal; }
+  .cal thead th.name { position: sticky; font-size: 11px; color: var(--muted); }
+  .cal th.day { width: auto; min-width: 0; }
+  .cal th:last-child, .cal td:last-child { border-right: 0; }
+  .cal .tot, .cal .amt { display: none; }
+  .cal[data-week="0"] [data-w]:not([data-w="0"]),
+  .cal[data-week="1"] [data-w]:not([data-w="1"]),
+  .cal[data-week="2"] [data-w]:not([data-w="2"]),
+  .cal[data-week="3"] [data-w]:not([data-w="3"]),
+  .cal[data-week="4"] [data-w]:not([data-w="4"]),
+  .cal[data-week="5"] [data-w]:not([data-w="5"]) { display: none; }
+  .day-btn { padding: 6px 0; }
+  .day-btn .wd { font-size: 11px; }
+  .day-btn .dn { font-size: 15px; }
+  .cal input.cell { height: 45px; font-size: 16px; min-height: 0; }
+  .cal .g-name, .cal .c-name { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .row-sum { display: block; font-size: 11px; font-weight: 400; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .cal tr.row .row-del, .cal tr.group .row-del { opacity: .75; font-size: 18px; background: none; }
+  /* Ligne d'un ouvrier : le nom sur toute la largeur, puis le total du mois et la croix de retrait. */
+  .cal tr.row .row-del { top: auto; bottom: 1px; right: 1px; width: 30px; height: 24px; }
+  .cal tr.row .row-sum { padding-right: 26px; }
+  /* Bandeau du chantier (ou de l'ouvrier) sur toute la largeur */
+  .cal tr.group td { display: none; }
+  .cal tr.group th.name { width: auto; padding: 5px 40px 5px 40px; }
+  .cal tr.group .toggle { position: absolute; left: 2px; top: 50%; margin-top: -18px; width: 36px; height: 36px; font-size: 16px; }
+  .cal tr.group .meta { display: none; }
+  .cal tr.group .row-del { top: 50%; right: 6px; width: 36px; height: 36px; margin-top: -18px; }
+  .cal tr.row th.name { padding: 3px 4px 3px 8px; }
+  .cal tr.row .meta { display: none; }
+  .cal tr.add-row td.add-cell { padding: 6px 8px; }
+  .cal tr.add-row select.adder { position: static; width: 100%; min-height: 40px; font-size: 15px; }
+  select.adder.wide { width: 100%; min-width: 0; min-height: 42px; }
+  .below { flex-direction: column; align-items: stretch; }
   .legend { margin-left: 0; }
+
+  /* Sous-onglets (Paramètres, Relevés) : une rangée qui défile au doigt, sans élargir la page */
+  .segmented { display: flex; flex-wrap: nowrap; max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+  .segmented::-webkit-scrollbar { display: none; }
+  .seg { flex: 0 0 auto; white-space: nowrap; }
+  .toolbar .segmented { display: inline-flex; }
+  .actions-bar .btn { flex: 1 1 auto; }
+
+  /* Tableaux : les noms restent sur une ligne, le tableau défile dans son cadre */
+  .table-scroll .list tbody th, .table-scroll .list td { white-space: nowrap; }
+
+  /* Jour : une carte par ligne d'heures */
+  #day-table, #day-table tbody { display: block; }
+  #day-table thead { display: none; }
+  #day-table tr { display: grid; grid-template-columns: minmax(0, 1fr) auto 84px 36px; grid-template-areas: "worker worker hours del" "site rate amount amount" "note note note note";
+    gap: 6px 8px; align-items: center; padding: 10px; border-bottom: 1px solid var(--line); }
+  #day-table tr:last-child { border-bottom: 0; }
+  #day-table td { display: block; border: 0; padding: 0; min-width: 0; white-space: normal; }
+  #day-table td:nth-child(1) { grid-area: site; font-size: 13px; color: var(--muted); }
+  #day-table td:nth-child(2) { grid-area: worker; font-weight: 600; }
+  #day-table td:nth-child(3) { grid-area: hours; }
+  #day-table td:nth-child(4) { grid-area: rate; font-size: 12px; color: var(--muted); text-align: right; white-space: nowrap; }
+  #day-table td:nth-child(5) { grid-area: amount; text-align: right; font-weight: 600; white-space: nowrap; }
+  #day-table td:nth-child(6) { grid-area: note; }
+  #day-table td:nth-child(7) { grid-area: del; text-align: center; }
+  #day-table input.cell.wide { width: 100%; height: 42px; font-size: 16px; }
+  #day-table input.note { width: 100%; min-width: 0; }
+  #day-table .meta { display: block; margin-left: 0; }
+
+  /* Relevés : l'essentiel d'abord (nom, heures, total) ; le détail s'ouvre en touchant la ligne */
+  #st-workers th:nth-child(n+2):nth-child(-n+5), #st-workers td:nth-child(n+2):nth-child(-n+5),
+  #st-workers th:nth-child(n+7):nth-child(-n+9), #st-workers td:nth-child(n+7):nth-child(-n+9),
+  #st-sites th:nth-child(2), #st-sites td:nth-child(2), #st-sites th:nth-child(3), #st-sites td:nth-child(3),
+  #st-sites th:nth-child(5), #st-sites td:nth-child(5), #st-sites th:nth-child(6), #st-sites td:nth-child(6) { display: none; }
+  #st-workers tbody th, #st-sites tbody th { white-space: normal; }
+
+  /* Formulaires et fenêtres */
+  .field, .field.narrow { width: 100%; }
+  /* Fiche : deux champs courts par ligne (par jour / par mois, commission / base) */
+  .sheet .form-row .field, .sheet .form-row .field.narrow { flex: 1 1 calc(50% - 6px); width: auto; min-width: 0; }
+  .sheet .field input.money { width: 100% !important; }
+  .sheet .form-row .field.grow { flex-basis: 100%; }
+  .modal-back { padding: 10px 8px; }
+  .modal { width: 100%; }
+  .modal-head { position: sticky; top: 0; z-index: 2; background: var(--surface); border-bottom: 1px solid var(--line); border-radius: 18px 18px 0 0; padding: 10px 8px 10px 14px; }
+  .modal-actions { flex-wrap: wrap; position: sticky; bottom: 0; background: var(--surface); border-radius: 0 0 18px 18px; }
+  .modal-actions .btn { flex: 1 1 auto; }
+  /* Fiches (ouvrier, lieu) : plein écran, titre et bouton de fermeture toujours visibles */
+  .modal-back:has(.modal.wide) { padding: 0; }
+  .modal.wide { min-height: 100vh; min-height: 100dvh; border: 0; border-radius: 0; display: flex; flex-direction: column; }
+  .modal.wide .modal-head, .modal.wide .modal-actions { border-radius: 0; }
+  .modal.wide .modal-actions { position: static; }
+  .modal.wide .modal-body { flex: 1; }
+  .sheet-table input.money { width: 58px !important; }
+}
+@media (max-width: 380px) {
+  .brand { display: none; }
+  .toolbar .btn.primary { font-size: 14px; padding-left: 4px; padding-right: 4px; }
+  .cal input.cell { font-size: 15px; }
+  .tab { font-size: 10px; }
 }
 
 @media print {
