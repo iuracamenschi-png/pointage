@@ -82,17 +82,18 @@ const emptyHours = () => ({ weekday: 0, saturday: 0, sunday: 0, holiday: 0 });
  * Frais fixes d'un ouvrier : forfait par jour travaillé × nombre de jours avec des heures,
  * plus forfait mensuel s'il a travaillé au moins un jour dans la période,
  * plus commission : un pourcentage du montant qu'il facture avant commission
- * (main-d'œuvre + forfaits + frais à rembourser) ou, selon sa fiche, de la seule main-d'œuvre.
+ * (main-d'œuvre + forfaits + frais à rembourser), de la seule main-d'œuvre, ou d'un montant
+ * indiqué à la main pour le mois (« bases » : une ligne par ouvrier et par mois), selon sa fiche.
  * Un frais « à rembourser » s'ajoute à ce qui est dû à l'ouvrier ; tout frais lié à un lieu
  * s'ajoute au coût de ce lieu.
  */
-export function summarize(ctx, entries, expenses) {
+export function summarize(ctx, entries, expenses, bases = []) {
   const workers = new Map();
   const sites = new Map();
   const W = (id) => {
     if (!workers.has(id)) {
       workers.set(id, { hours: emptyHours(), hoursTotal: 0, labour: 0, byType: new Map(), bySite: new Map(),
-        days: new Set(), missing: 0, lines: [], fixedDay: 0, fixedMonth: 0, commissionPct: 0, commissionBase: "total", commissionOn: 0, commission: 0,
+        days: new Set(), missing: 0, lines: [], fixedDay: 0, fixedMonth: 0, commissionPct: 0, commissionBase: "total", commissionOn: 0, commission: 0, commissionMissing: false,
         fixed: 0, refunds: [], refund: 0, total: 0 });
     }
     return workers.get(id);
@@ -145,7 +146,15 @@ export function summarize(ctx, entries, expenses) {
     }
   }
 
-  const totals = { hours: emptyHours(), hoursTotal: 0, labour: 0, fixed: 0, commission: 0, refund: 0, due: 0, siteCost: 0, missing: 0 };
+  // Commission sur un montant indiqué à la main : le montant du mois, par ouvrier.
+  const customBase = new Map();
+  for (const b of bases) customBase.set(b.workerId, add(customBase.get(b.workerId) || 0, num(b.amount)));
+  for (const [id, amount] of customBase) {   // due même sans heures ce mois-là
+    const def = ctx.workers.get(id);
+    if (def && def.commissionBase === "custom" && num(def.commissionPct) > 0 && amount > 0) W(id);
+  }
+
+  const totals = { hours: emptyHours(), hoursTotal: 0, labour: 0, fixed: 0, commission: 0, commissionMissing: 0, refund: 0, due: 0, siteCost: 0, missing: 0 };
   for (const [id, w] of workers) {
     const def = ctx.workers.get(id) || {};
     const n = w.days.size;
@@ -153,8 +162,11 @@ export function summarize(ctx, entries, expenses) {
     w.fixedMonth = n > 0 ? num(def.fixedMonth) : 0;
     const flat = add(w.fixedDay, w.fixedMonth);
     w.commissionPct = num(def.commissionPct);
-    w.commissionBase = def.commissionBase === "labour" ? "labour" : "total";
-    w.commissionOn = w.commissionBase === "labour" ? w.labour : add(add(w.labour, flat), w.refund);
+    w.commissionBase = def.commissionBase === "labour" || def.commissionBase === "custom" ? def.commissionBase : "total";
+    w.commissionOn = w.commissionBase === "labour" ? w.labour : w.commissionBase === "custom" ? customBase.get(id) || 0 : add(add(w.labour, flat), w.refund);
+    // Montant à la main choisi mais pas encore indiqué pour ce mois : pas de commission, et on le signale.
+    w.commissionMissing = w.commissionBase === "custom" && w.commissionPct > 0 && !customBase.has(id);
+    if (w.commissionMissing) totals.commissionMissing += 1;
     w.commission = w.commissionPct > 0 ? percentOf(w.commissionOn, w.commissionPct) : 0;
     w.fixed = add(flat, w.commission);
     w.total = add(add(w.labour, w.fixed), w.refund);

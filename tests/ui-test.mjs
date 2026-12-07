@@ -158,6 +158,18 @@ await page.click("#ws-cp"); await page.keyboard.type("10"); await page.keyboard.
 check("commission sur le total à facturer", (await text("#ws-total")) === "total dû " + eur(277.75), await text("#ws-total"));
 await page.select("#ws-cb", "labour"); await settle();
 check("commission sur la main-d'œuvre seule", (await text("#ws-total")) === "total dû " + eur(276.5), await text("#ws-total"));
+// commission sur un montant indiqué à la main pour le mois : rien tant qu'il manque, puis 10 % de 1 000 = 100
+check("montant à indiquer : champ masqué tant que la base est automatique", await page.$eval("#ws-ca-field", (el) => el.hidden));
+await page.select("#ws-cb", "custom"); await settle();
+check("montant à indiquer : champ affiché, pas de commission, signalé", !(await page.$eval("#ws-ca-field", (el) => el.hidden))
+  && (await text("#ws-total")) === "total dû " + eur(252.5) && (await page.$("#ws-commission-missing")) !== null, await text("#ws-total"));
+await page.click("#ws-ca"); await page.keyboard.type("1000"); await page.keyboard.press("Tab"); await settle();
+check("commission sur le montant indiqué", (await text("#ws-total")) === "total dû " + eur(352.5) && (await page.$("#ws-commission-missing")) === null
+  && (await page.evaluate((id) => { const b = window.pointage.bases.find((x) => x.workerId === id); return b && b.month === "2026-12-01" && b.amount === 1000; }, w5.id)), await text("#ws-total"));
+await shot("05c-fiche-commission-montant"); await noLeak("fiche avec montant de commission");
+await page.$eval("#ws-ca", (el) => { el.value = ""; el.dispatchEvent(new Event("change", { bubbles: true })); }); await settle();
+check("montant retiré : plus de commission", (await text("#ws-total")) === "total dû " + eur(252.5) && (await page.evaluate((id) => !window.pointage.bases.some((x) => x.workerId === id), w5.id)));
+await page.select("#ws-cb", "labour"); await settle();
 await page.$eval("#ws-cp", (el) => { el.value = "150"; el.dispatchEvent(new Event("change", { bubbles: true })); }); await settle();
 check("commission au-delà de 100 % refusée", (await page.$eval("#ws-cp", (el) => el.value)) === "10" && (await page.evaluate((id) => window.pointage.ctx.workers.get(id).commissionPct, w5.id)) === 10);
 await shot("05b-fiche-commission"); await noLeak("fiche avec commission");
@@ -247,6 +259,20 @@ await page.click("#ws-close"); await sleep(250);
 check("relevé : ligne de commission", (await text("#st-commission")).includes("10 %") && (await text("#st-commission")).includes(eur(405.94)) && (await text("#st-worker-total")) === eur(4465.34),
   (await page.$("#st-commission")) ? await text("#st-commission") : "ligne absente");
 await noLeak("relevé avec commission"); await shot("08b-releve-commission");
+// même relevé avec un montant indiqué : d'abord signalé, puis 10 % de 2 000 = 200
+await page.click("#st-sheet"); await page.waitForSelector("#worker-sheet");
+await page.select("#ws-cb", "custom"); await settle();
+await page.click("#ws-close"); await sleep(250);
+check("relevé : montant de commission à indiquer", (await text("#st-commission")).includes("Montant à indiquer") && (await text("#st-worker-total")) === eur(4059.4), await text("#st-commission"));
+await page.click("#st-sheet"); await page.waitForSelector("#worker-sheet");
+await page.click("#ws-ca"); await page.keyboard.type("2000"); await page.keyboard.press("Tab"); await settle();
+await page.click("#ws-close"); await sleep(250);
+check("relevé : commission sur le montant indiqué", (await text("#st-commission")).includes("montant indiqué") && (await text("#st-commission")).includes(eur(200)) && (await text("#st-worker-total")) === eur(4259.4), await text("#st-commission"));
+await page.click("#st-sheet"); await page.waitForSelector("#worker-sheet");
+await page.$eval("#ws-ca", (el) => { el.value = ""; el.dispatchEvent(new Event("change", { bubbles: true })); }); await settle();
+await page.select("#ws-cb", "total"); await settle();
+await page.click("#ws-close"); await sleep(250);
+check("relevé : retour à la base automatique", (await text("#st-worker-total")) === eur(4465.34), await text("#st-worker-total"));
 await page.click("#st-sheet"); await page.waitForSelector("#worker-sheet");
 await page.$eval("#ws-cp", (el) => { el.value = ""; el.dispatchEvent(new Event("change", { bubbles: true })); }); await settle();
 await page.click("#ws-close"); await sleep(250);
@@ -382,7 +408,7 @@ const FAKE = `window.supabase = { createClient(url, key) {
   window.__created = { url, key };
   let session = sessionStorage.getItem("fake-session");
   const db = JSON.parse(sessionStorage.getItem("fake-db") || "null") || { place_types: [{ id: "t-ch", name: "Chantier" }, { id: "t-us", name: "Usine" }],
-    sites: [], workers: [], rates: [], site_rates: [], holidays: [{ day: "2026-12-25", label: "Noël" }], entries: [], expenses: [] };
+    sites: [], workers: [], rates: [], site_rates: [], holidays: [{ day: "2026-12-25", label: "Noël" }], entries: [], expenses: [], commission_bases: [] };
   const persist = () => sessionStorage.setItem("fake-db", JSON.stringify(db));
   const from = (table) => {
     const st = { op: "select", filters: [], orders: [], range: null };
@@ -524,6 +550,16 @@ await p2.select("#ws-cb", "labour"); await settle2();
 const wDb = (await p2.evaluate(() => JSON.parse(sessionStorage.getItem("fake-db")).workers))[0];
 check("en ligne : commission enregistrée dans ses colonnes", wDb.commission_pct === 5 && wDb.commission_base === "labour" && !("commissionPct" in wDb), JSON.stringify(wDb));
 check("en ligne : total avec commission", (await t2("#ws-total")) === "total dû " + eur(520), await t2("#ws-total"));
+// montant indiqué : envoyé à la table commission_bases ; 400 + 100 + 5 % de 2 000 = 600
+await p2.select("#ws-cb", "custom"); await settle2();
+await p2.click("#ws-ca"); await p2.keyboard.type("2000"); await p2.keyboard.press("Tab"); await settle2();
+const baseDb = (await p2.evaluate(() => JSON.parse(sessionStorage.getItem("fake-db")).commission_bases))[0] || {};
+check("en ligne : montant de commission enregistré dans ses colonnes", baseDb.worker_id === o.w && baseDb.month === "2026-12-01" && baseDb.amount === 2000 && !("workerId" in baseDb)
+  && (await p2.evaluate(() => JSON.parse(sessionStorage.getItem("fake-db")).workers[0].commission_base)) === "custom", JSON.stringify(baseDb));
+check("en ligne : total avec commission sur le montant indiqué", (await t2("#ws-total")) === "total dû " + eur(600), await t2("#ws-total"));
+await p2.$eval("#ws-ca", (el) => { el.value = ""; el.dispatchEvent(new Event("change", { bubbles: true })); }); await settle2();
+check("en ligne : montant retiré de la base", (await p2.evaluate(() => JSON.parse(sessionStorage.getItem("fake-db")).commission_bases.length)) === 0);
+await p2.select("#ws-cb", "total"); await settle2();
 await p2.$eval("#ws-cp", (el) => { el.value = ""; el.dispatchEvent(new Event("change", { bubbles: true })); }); await settle2();
 await p2.click("#ws-close"); await sleep(150);
 await noLeak("calendrier en ligne", p2);

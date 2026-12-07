@@ -41,8 +41,10 @@ En dessous de 720 px de large (réglé sur un Samsung Galaxy A55, 412 px ; véri
 - **Frais fixes** d'un ouvrier = forfait par jour travaillé × nombre de jours avec des heures
   + forfait mensuel s'il a travaillé au moins un jour dans le mois
   + commission en % (0 à 100). La commission s'ajoute à ce qui est dû à l'ouvrier ; elle se calcule, au choix
-  dans sa fiche, sur le total qu'il facture avant commission (main-d'œuvre + forfaits + frais à rembourser)
-  ou sur la seule main-d'œuvre. Elle est arrondie au centime, une fois par mois. Tout se règle par ouvrier.
+  dans sa fiche, sur le total qu'il facture avant commission (main-d'œuvre + forfaits + frais à rembourser),
+  sur la seule main-d'œuvre, ou sur **un montant indiqué à la main** pour chaque mois (sans montant ce mois-là :
+  pas de commission, et le relevé le signale). Elle est arrondie au centime, une fois par mois.
+  Tout se règle par ouvrier.
 - **Total dû à un ouvrier** = main-d'œuvre + frais fixes + frais à rembourser.
 - **Coût d'un lieu** = main-d'œuvre prestée sur ce lieu + frais liés à ce lieu.
   Les frais fixes des ouvriers ne sont pas répartis par lieu.

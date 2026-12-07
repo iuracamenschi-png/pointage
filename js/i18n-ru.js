@@ -207,9 +207,11 @@ export const RU = {
   "Par jour travaillé (€)": "За отработанный день (€)", "Par mois (€)": "В месяц (€)",
   "Menu": "Меню", "Semaine précédente": "Предыдущая неделя", "Semaine suivante": "Следующая неделя",
   "Commission (%)": "Комиссия (%)", "Commission": "Комиссия", "Calculée sur": "Рассчитывается от",
-  "Total à facturer": "Вся сумма счёта", "Main-d'œuvre seule": "Только оплата труда",
-  "La commission s'ajoute à ce qui est dû à l'ouvrier. « Total à facturer » : main-d'œuvre, forfaits et frais à rembourser du mois.":
-    "Комиссия прибавляется к сумме, причитающейся рабочему. «Вся сумма счёта»: оплата труда, фиксированные выплаты и расходы к возмещению за месяц.",
+  "Total à facturer": "Вся сумма счёта", "Main-d'œuvre seule": "Только оплата труда", "Un montant que j'indique": "Сумма, которую я указываю",
+  "Montant pour {} (€)": "Сумма за {0} (€)", "{} % × {} (montant indiqué)": "{0} % × {1} (указанная сумма)",
+  "Montant à indiquer dans la fiche": "Укажите сумму в карточке", "Commission : montant à indiquer": "Комиссия: укажите сумму",
+  "La commission s'ajoute à ce qui est dû à l'ouvrier. « Total à facturer » : main-d'œuvre, forfaits et frais à rembourser du mois. « Un montant que j'indique » : vous tapez le montant de chaque mois ; sans montant, pas de commission ce mois-là.":
+    "Комиссия прибавляется к сумме, причитающейся рабочему. «Вся сумма счёта»: оплата труда, фиксированные выплаты и расходы к возмещению за месяц. «Сумма, которую я указываю»: вы вводите сумму на каждый месяц; без суммы комиссии в этом месяце нет.",
   "Commission non valide : un pourcentage entre 0 et 100, par exemple 5 ou 7,5.": "Неверная комиссия: укажите процент от 0 до 100, например 5 или 7,5.",
   "{} % × {} (total à facturer avant commission)": "{0} % × {1} (вся сумма счёта до комиссии)",
   "{} % × {} (main-d'œuvre)": "{0} % × {1} (оплата труда)", "commission {} %": "комиссия {0} %",

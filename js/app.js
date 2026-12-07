@@ -30,6 +30,7 @@ const app = {
   entries: [],
   expenses: [],
   plan: [],        // lignes du planning du mois affiché (lieux et ouvriers prévus, avec ou sans heures)
+  bases: [],       // montants indiqués à la main pour la commission, pour le mois affiché
   summary: null,
   view: "calendrier",
   ui: {},          // état propre à chaque vue (onglet, sélection…)
@@ -47,13 +48,14 @@ const app = {
     this.ref = await this.store.loadRef();
     this.ctx = makeContext(this.ref);
   },
-  recompute() { this.summary = summarize(this.ctx, this.entries, this.expenses); },
+  recompute() { this.summary = summarize(this.ctx, this.entries, this.expenses, this.bases); },
   async loadMonth() {
     const [from, to] = this.monthRange();
     const data = await this.store.loadRange(from, to);
     this.entries = data.entries;
     this.expenses = data.expenses;
     this.plan = data.plan || [];
+    this.bases = data.bases || [];
     this.recompute();
   },
 
@@ -84,6 +86,17 @@ const app = {
       this.recompute();
       throw e;
     }
+  },
+  /** Montant sur lequel s'applique la commission d'un ouvrier pour le mois affiché. null = montant retiré. */
+  async setCommissionBase(workerId, amount) {
+    const month = this.monthRange()[0];
+    const before = this.bases;
+    const row = { workerId, month, amount };
+    this.bases = before.filter((b) => !(b.workerId === workerId && b.month === month));
+    if (amount !== null) this.bases.push(row);
+    this.recompute();
+    try { await this.write(() => (amount === null ? this.store.remove("bases", row) : this.store.upsert("bases", row))); }
+    catch (e) { this.bases = before; this.recompute(); throw e; }
   },
   /** Inscrit un lieu, un ouvrier ou les deux au planning du mois affiché. Enregistré pour tous les comptes. */
   async addPlan(siteId, workerId) {
@@ -128,7 +141,7 @@ const app = {
   async removeRef(name, row) {
     await this.write(() => this.store.remove(name, row));
     if (name === "sites") this.plan = this.plan.filter((p) => p.siteId !== row.id);
-    if (name === "workers") this.plan = this.plan.filter((p) => p.workerId !== row.id);
+    if (name === "workers") { this.plan = this.plan.filter((p) => p.workerId !== row.id); this.bases = this.bases.filter((b) => b.workerId !== row.id); }
     await this.loadRef();
     this.recompute();
   },

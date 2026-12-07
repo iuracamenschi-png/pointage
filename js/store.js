@@ -16,6 +16,8 @@ const TABLES = {
     cols: { date: "work_date", workerId: "worker_id", siteId: "site_id", hours: "hours", note: "note" } },
   // Lignes du planning d'un mois : un lieu, un ouvrier, ou les deux, visibles même sans heures encodées.
   plan: { table: "plan", key: ["id"], cols: { id: "id", month: "month", siteId: "site_id", workerId: "worker_id" } },
+  // Montant sur lequel s'applique la commission d'un ouvrier pour un mois (base « un montant que j'indique »).
+  bases: { table: "commission_bases", key: ["workerId", "month"], cols: { workerId: "worker_id", month: "month", amount: "amount" } },
   expenses: { table: "expenses", key: ["id"],
     cols: { id: "id", date: "exp_date", workerId: "worker_id", siteId: "site_id", category: "category",
       description: "description", amount: "amount", reimburse: "reimburse" } },
@@ -46,7 +48,7 @@ const friendly = (msg) => {
 
 // ------------------------------------------------------------------ mode démo
 const LS_KEY = "pointage-demo-v1";
-const emptyDb = () => ({ types: [], sites: [], workers: [], rates: [], siteRates: [], holidays: [], entries: [], expenses: [], plan: [] });
+const emptyDb = () => ({ types: [], sites: [], workers: [], rates: [], siteRates: [], holidays: [], entries: [], expenses: [], plan: [], bases: [] });
 
 class LocalStore {
   constructor() {
@@ -72,7 +74,8 @@ class LocalStore {
   async loadRange(from, to) {
     const inRange = (r) => r.date >= from && r.date <= to;
     return { entries: this.db.entries.filter(inRange).map((r) => ({ ...r })), expenses: this.db.expenses.filter(inRange).map((r) => ({ ...r })),
-      plan: this.db.plan.filter((r) => r.month >= from && r.month <= to).map((r) => ({ ...r })) };
+      plan: this.db.plan.filter((r) => r.month >= from && r.month <= to).map((r) => ({ ...r })),
+      bases: this.db.bases.filter((r) => r.month >= from && r.month <= to).map((r) => ({ ...r })) };
   }
   async upsert(name, row) {
     const def = TABLES[name];
@@ -94,7 +97,7 @@ class LocalStore {
       throw new Error(friendly("foreign key"));
     }
     this.db[name] = this.db[name].filter((r) => !sameKey(def, r, row));
-    if (name === "workers") { this.db.rates = this.db.rates.filter((r) => r.workerId !== row.id); this.db.siteRates = this.db.siteRates.filter((r) => r.workerId !== row.id); this.db.plan = this.db.plan.filter((r) => r.workerId !== row.id); }
+    if (name === "workers") { this.db.rates = this.db.rates.filter((r) => r.workerId !== row.id); this.db.siteRates = this.db.siteRates.filter((r) => r.workerId !== row.id); this.db.plan = this.db.plan.filter((r) => r.workerId !== row.id); this.db.bases = this.db.bases.filter((r) => r.workerId !== row.id); }
     if (name === "sites") { this.db.siteRates = this.db.siteRates.filter((r) => r.siteId !== row.id); this.db.plan = this.db.plan.filter((r) => r.siteId !== row.id); }
     if (name === "types") this.db.rates = this.db.rates.filter((r) => r.typeId !== row.id);
     this.persist();
@@ -226,11 +229,12 @@ class SupaStore {
     return Object.fromEntries(REF.map((n, i) => [n, lists[i]]));
   }
   async loadRange(from, to) {
-    const [entries, expenses, plan] = await Promise.all([
+    const [entries, expenses, plan, bases] = await Promise.all([
       this.all("entries", (q) => q.gte("work_date", from).lte("work_date", to)),
       this.all("expenses", (q) => q.gte("exp_date", from).lte("exp_date", to)),
-      this.loadPlan(from, to)]);
-    return { entries, expenses, plan };
+      this.loadPlan(from, to),
+      this.all("bases", (q) => q.gte("month", from).lte("month", to))]);
+    return { entries, expenses, plan, bases };
   }
   /** Planning des mois demandés. Sans table « plan » dans la base, il est lu sur cet appareil. */
   async loadPlan(from, to) {

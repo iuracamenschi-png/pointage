@@ -27,11 +27,27 @@ create table if not exists public.workers (
   active      boolean not null default true
 );
 -- Commission : pourcentage ajouté à ce qui est dû à l'ouvrier, calculé sur le total qu'il facture
--- avant commission ('total') ou sur la seule main-d'œuvre ('labour').
+-- avant commission ('total'), sur la seule main-d'œuvre ('labour') ou sur un montant indiqué à la main
+-- pour chaque mois ('custom', table commission_bases).
 alter table public.workers add column if not exists commission_pct numeric(5,2) not null default 0
   check (commission_pct >= 0 and commission_pct <= 100);
-alter table public.workers add column if not exists commission_base text not null default 'total'
-  check (commission_base in ('total', 'labour'));
+alter table public.workers add column if not exists commission_base text not null default 'total';
+do $$ declare c text; begin   -- la liste des bases permises est reposée à chaque exécution
+  for c in select conname from pg_constraint
+           where conrelid = 'public.workers'::regclass and contype = 'c' and pg_get_constraintdef(oid) like '%commission_base%' loop
+    execute format('alter table public.workers drop constraint %I', c);
+  end loop;
+end $$;
+alter table public.workers add constraint workers_commission_base_check
+  check (commission_base in ('total', 'labour', 'custom'));
+
+-- Montant sur lequel s'applique la commission d'un ouvrier pour un mois donné (« month » = premier jour du mois).
+create table if not exists public.commission_bases (
+  worker_id uuid not null references public.workers(id) on delete cascade,
+  month     date not null,
+  amount    numeric(12,2) not null check (amount >= 0),
+  primary key (worker_id, month)
+);
 
 -- Tarif horaire d'un ouvrier par type de lieu et par type de jour (montants fixes)
 create table if not exists public.rates (
@@ -166,7 +182,7 @@ grant select, insert, update, delete on public.acces to service_role;
 do $$
 declare t text;
 begin
-  foreach t in array array['place_types','sites','workers','rates','site_rates','holidays','entries','expenses','plan'] loop
+  foreach t in array array['place_types','sites','workers','rates','site_rates','holidays','entries','expenses','plan','commission_bases'] loop
     execute format('alter table public.%I enable row level security', t);
     execute format('revoke all on public.%I from anon', t);
     execute format('grant select, insert, update, delete on public.%I to authenticated', t);

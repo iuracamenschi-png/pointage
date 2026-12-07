@@ -38,7 +38,8 @@ export function renderStatements(app, root) {
         const w = sum.workers.get(id);
         return h("tr", { tabindex: "0", dataset: { id }, onclick: () => { ui.workerId = id; app.render(); },
           onkeydown: (e) => { if (e.key === "Enter") { ui.workerId = id; app.render(); } } },
-        h("th", { scope: "row" }, app.workerName(id), w.missing ? h("span", { class: "chip warn" }, "Tarif manquant") : null),
+        h("th", { scope: "row" }, app.workerName(id), w.missing ? h("span", { class: "chip warn" }, "Tarif manquant") : null,
+          w.commissionMissing ? h("span", { class: "chip warn" }, "Commission : montant à indiquer") : null),
         DAY_TYPES.map((d) => h("td", { class: "num" }, w.hours[d] ? fmtNum(w.hours[d]) : "")),
         h("td", { class: "num" }, fmtNum(w.hoursTotal)), h("td", { class: "num" }, fmtEur(w.labour)), h("td", { class: "num" }, fmtEur(w.fixed)),
         h("td", { class: "num" }, fmtEur(w.refund)), h("td", { class: "num strong" }, fmtEur(w.total)));
@@ -96,7 +97,9 @@ export function renderStatements(app, root) {
         h("tr", null, h("th", { scope: "row" }, "Forfait par jour travaillé"), h("td", null, T`${w.days.size} jour${w.days.size > 1 ? "s" : ""} × ${fmtEur(def.fixedDay || 0)}`), h("td", { class: "num" }, fmtEur(w.fixedDay))),
         h("tr", null, h("th", { scope: "row" }, "Forfait mensuel"), h("td", null, w.days.size ? "Dû : au moins un jour travaillé" : "Non dû : aucun jour travaillé"), h("td", { class: "num" }, fmtEur(w.fixedMonth))),
         w.commissionPct > 0 ? h("tr", { id: "st-commission" }, h("th", { scope: "row" }, "Commission"),
-          h("td", null, w.commissionBase === "labour" ? T`${fmtNum(w.commissionPct)} % × ${fmtEur(w.commissionOn)} (main-d'œuvre)`
+          h("td", null, w.commissionMissing ? h("span", { class: "chip warn" }, "Montant à indiquer dans la fiche")
+            : w.commissionBase === "labour" ? T`${fmtNum(w.commissionPct)} % × ${fmtEur(w.commissionOn)} (main-d'œuvre)`
+            : w.commissionBase === "custom" ? T`${fmtNum(w.commissionPct)} % × ${fmtEur(w.commissionOn)} (montant indiqué)`
             : T`${fmtNum(w.commissionPct)} % × ${fmtEur(w.commissionOn)} (total à facturer avant commission)`),
           h("td", { class: "num" }, fmtEur(w.commission))) : null,
         h("tr", { class: "total" }, h("th", { scope: "row", colspan: "2" }, "Frais fixes"), h("td", { class: "num" }, fmtEur(w.fixed))))),

@@ -25,12 +25,27 @@ export function openWorkerSheet(app, workerId, opts = {}) {
   const fdIn = h("input", { type: "text", inputmode: "decimal", class: "money", id: "ws-fd", value: fmtField(worker.fixedDay || ""), placeholder: "0" });
   const fmIn = h("input", { type: "text", inputmode: "decimal", class: "money", id: "ws-fm", value: fmtField(worker.fixedMonth || ""), placeholder: "0" });
   const cpIn = h("input", { type: "text", inputmode: "decimal", class: "money", id: "ws-cp", value: fmtField(worker.commissionPct || ""), placeholder: "0" });
-  const cbIn = select({ id: "ws-cb", value: worker.commissionBase === "labour" ? "labour" : "total" },
-    [{ value: "total", label: "Total à facturer" }, { value: "labour", label: "Main-d'œuvre seule" }]);
+  const baseOf = (v) => (v === "labour" || v === "custom" ? v : "total");
+  const cbIn = select({ id: "ws-cb", value: baseOf(worker.commissionBase) },
+    [{ value: "total", label: "Total à facturer" }, { value: "labour", label: "Main-d'œuvre seule" }, { value: "custom", label: "Un montant que j'indique" }]);
+  // Montant indiqué à la main : il vaut pour le mois affiché, et se retape chaque mois.
+  const monthLc = app.monthLabel().replace(/^./, (ch) => ch.toLowerCase());
+  const monthBase = () => { const b = app.bases.find((x) => x.workerId === workerId && x.month === app.monthRange()[0]); return b ? fmtField(b.amount) : ""; };
+  const caIn = h("input", { type: "text", inputmode: "decimal", class: "money", id: "ws-ca", value: monthBase(), placeholder: "0" });
+  const caField = h("div", { class: "field", id: "ws-ca-field", hidden: baseOf(worker.commissionBase) !== "custom" },
+    h("label", { for: "ws-ca" }, T`Montant pour ${monthLc} (€)`), caIn);
+  const saveBase = tracked(async () => {
+    const amount = readMoney(caIn);
+    if (amount === undefined) { caIn.value = monthBase(); return; }
+    try { await app.setCommissionBase(workerId, amount); changed = true; refresh(); }
+    catch (err) { toast("Non enregistré : " + err.message, "error"); caIn.value = monthBase(); }
+  });
+  caIn.addEventListener("change", saveBase);
   const resetIdentity = () => {
     nameIn.value = worker.name || ""; roleIn.value = worker.role || ""; activeIn.checked = worker.active !== false;
     fdIn.value = fmtField(worker.fixedDay || ""); fmIn.value = fmtField(worker.fixedMonth || "");
-    cpIn.value = fmtField(worker.commissionPct || ""); cbIn.value = worker.commissionBase === "labour" ? "labour" : "total";
+    cpIn.value = fmtField(worker.commissionPct || ""); cbIn.value = baseOf(worker.commissionBase);
+    caField.hidden = cbIn.value !== "custom";
   };
   const saveIdentity = tracked(async () => {
     if (!nameIn.value.trim()) { toast("Le nom ne peut pas être vide.", "error"); resetIdentity(); return; }
@@ -39,11 +54,12 @@ export function openWorkerSheet(app, workerId, opts = {}) {
     const pct = parseMoney(cpIn.value.replace("%", "")) ?? 0;
     if (Number.isNaN(pct) || pct < 0 || pct > 100) { toast("Commission non valide : un pourcentage entre 0 et 100, par exemple 5 ou 7,5.", "error"); resetIdentity(); return; }
     const next = { ...worker, name: nameIn.value.trim(), role: roleIn.value.trim() || null, fixedDay: d, fixedMonth: m,
-      commissionPct: pct, commissionBase: cbIn.value === "labour" ? "labour" : "total", active: activeIn.checked };
+      commissionPct: pct, commissionBase: baseOf(cbIn.value), active: activeIn.checked };
     try {
       await app.saveRef("workers", next);
       Object.assign(worker, next);
       changed = true;
+      caField.hidden = next.commissionBase !== "custom";
       refresh();
     } catch (err) { toast("Non enregistré : " + err.message, "error"); resetIdentity(); }
   });
@@ -94,10 +110,16 @@ export function openWorkerSheet(app, workerId, opts = {}) {
   function refresh() {
     if (modal) modal.box.querySelector(".modal-head h2").textContent = worker.name;
     const s = app.summary.workers.get(workerId);
-    if (!s) { fill(monthLine, T`${app.monthLabel()} : aucune heure ni frais encodé.`); return; }
+    if (!s) {
+      fill(monthLine, T`${app.monthLabel()} : aucune heure ni frais encodé.`,
+        baseOf(worker.commissionBase) === "custom" && worker.commissionPct > 0 && !monthBase()
+          ? h("span", { class: "chip warn", id: "ws-commission-missing" }, "Commission : montant à indiquer") : null);
+      return;
+    }
     fill(monthLine, T`${app.monthLabel()} : ${fmtNum(s.hoursTotal)} h · main-d'œuvre ${fmtEur(s.labour)} · frais fixes ${fmtEur(s.fixed)} · à rembourser ${fmtEur(s.refund)} · `,
       h("strong", { id: "ws-total" }, "total dû " + fmtEur(s.total)),
-      s.missing ? h("span", { class: "chip warn" }, T`${s.missing} ligne${s.missing > 1 ? "s" : ""} sans tarif`) : null);
+      s.missing ? h("span", { class: "chip warn" }, T`${s.missing} ligne${s.missing > 1 ? "s" : ""} sans tarif`) : null,
+      s.commissionMissing ? h("span", { class: "chip warn", id: "ws-commission-missing" }, "Commission : montant à indiquer") : null);
   }
 
   const body = h("div", { class: "sheet" },
@@ -123,7 +145,8 @@ export function openWorkerSheet(app, workerId, opts = {}) {
       h("div", { class: "form-row" },
         h("div", { class: "field narrow" }, h("label", { for: "ws-cp" }, "Commission (%)"), cpIn),
         h("div", { class: "field" }, h("label", { for: "ws-cb" }, "Calculée sur"), cbIn),
-        h("span", { class: "muted hint" }, "La commission s'ajoute à ce qui est dû à l'ouvrier. « Total à facturer » : main-d'œuvre, forfaits et frais à rembourser du mois."))),
+        caField,
+        h("span", { class: "muted hint" }, "La commission s'ajoute à ce qui est dû à l'ouvrier. « Total à facturer » : main-d'œuvre, forfaits et frais à rembourser du mois. « Un montant que j'indique » : vous tapez le montant de chaque mois ; sans montant, pas de commission ce mois-là."))),
     h("section", { class: "sheet-section" },
       h("h3", null, "Identité"),
       h("div", { class: "form-row" },
