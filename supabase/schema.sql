@@ -41,6 +41,11 @@ end $$;
 alter table public.workers add constraint workers_commission_base_check
   check (commission_base in ('total', 'labour', 'custom'));
 
+-- Salaire fixe du mois payé à l'ouvrier, à la place du paiement à l'heure : si ses heures au tarif payé
+-- dépassent ce fixe, la différence lui est payée en plus.
+alter table public.workers add column if not exists pay_fixed_month numeric(10,2) not null default 0
+  check (pay_fixed_month >= 0);
+
 -- Montant sur lequel s'applique la commission d'un ouvrier pour un mois donné (« month » = premier jour du mois).
 create table if not exists public.commission_bases (
   worker_id uuid not null references public.workers(id) on delete cascade,

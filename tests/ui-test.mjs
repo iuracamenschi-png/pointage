@@ -97,6 +97,20 @@ check("paie : détail de l'ouvrier 1", (await text("#pay-worker-total")) === eur
 check("paie : la feuille de l'ouvrier ne montre rien de ce qui est facturé", !paySheet.includes(eur(45)) && !paySheet.includes(eur(4059.4)) && !paySheet.includes(eur(1643))
   && (await text("#pay-margin-line")).includes(eur(4059.4)) && (await page.$eval("#pay-margin-line", (el) => el.classList.contains("no-print"))));
 await shot("01c-paie-ouvrier"); await noLeak("paie d'un ouvrier");
+// fixe mensuel garanti : le travail à l'heure de l'ouvrier 1 vaut 2354. Fixe de 3000 → il touche 3000 ; fixe de 2000 → 2354, dont 354 de dépassement
+const setFixed = async (v) => { await page.evaluate(async (id, value) => { const a = window.pointage; await a.saveRef("workers", { ...a.ctx.workers.get(id), payFixedMonth: value }); a.render(); }, w1.id, v); await settle(); await sleep(100); };
+await setFixed(3000);
+check("paie : fixe au-dessus du travail à l'heure", (await text("#pay-worker-salary")) === eur(3000) && (await text("#pay-worker-total")) === eur(3062.4) && (await text("#pay-worker-fixed")) === "fixe " + eur(3000)
+  && (await text("#pay-hourly-row")).includes(eur(2354)) && (await text("#pay-fixed-row")).includes(eur(3000)) && (await page.$("#pay-extra-row")) === null, `${await text("#pay-worker-salary")} / ${await text("#pay-worker-fixed")}`);
+await setFixed(2000);
+check("paie : travail à l'heure au-dessus du fixe, différence payée en plus", (await text("#pay-worker-salary")) === eur(2354) && (await text("#pay-worker-total")) === eur(2416.4)
+  && (await text("#pay-extra-row")).includes(eur(354)) && (await text("#pay-worker-fixed")).includes(eur(354)), `${await text("#pay-worker-salary")} / ${await text("#pay-worker-fixed")}`);
+await shot("01d-paie-fixe"); await noLeak("paie avec fixe");
+await page.click("#pay-back"); await page.waitForSelector("#pay-table");
+check("paie : ouvrier au fixe repéré dans la liste", (await text(`#pay-table tr[data-id="${w1.id}"] th`)).includes("Fixe"));
+await page.click(`#pay-table tr[data-id="${w1.id}"]`); await page.waitForSelector("#pay-statement");
+await setFixed(0);
+check("paie : sans fixe, retour au paiement à l'heure", (await text("#pay-worker-salary")) === eur(2354) && (await page.$("#pay-fixed-row")) === null && (await page.$("#pay-worker-fixed")) === null);
 await page.click("#pay-back"); await page.waitForSelector("#pay-table");
 await page.click("#tab-calendrier"); await page.waitForSelector("#cal");
 
@@ -173,6 +187,15 @@ check("fiche : tarif payé manquant signalé", (await page.$("#ws-pay-missing"))
 await page.click(`#ws-p-${typeCh}-weekday`); await page.keyboard.type("25"); await page.keyboard.press("Tab"); await settle();
 check("fiche : à payer et marge", (await text("#ws-pay")).includes(eur(150)) && (await text("#ws-pay")).includes(eur(102.5)) && (await page.$("#ws-pay-missing")) === null
   && (await text("#ws-total")) === "total à facturer " + eur(252.5), await text("#ws-pay"));
+// fixe par mois dans la fiche : 6 h × 25 = 150 à l'heure. Fixe de 400 → payé 400 (marge 252,50 − 400) ; fixe de 100 → payé 150
+await page.click("#ws-pf"); await page.keyboard.type("400"); await page.keyboard.press("Tab"); await settle();
+const fx1 = await page.evaluate((id) => { const s = window.pointage.summary.workers.get(id); return { pay: s.pay, extra: s.payExtra, margin: s.margin, missing: s.payMissing }; }, w5.id);
+check("fiche : fixe mensuel au-dessus du travail à l'heure", fx1.pay === 400 && fx1.extra === 0 && fx1.margin === -147.5 && (await text("#ws-pay")).includes(eur(400)), JSON.stringify(fx1));
+await page.$eval("#ws-pf", (el) => { el.value = "100"; el.dispatchEvent(new Event("change", { bubbles: true })); }); await settle();
+const fx2 = await page.evaluate((id) => { const s = window.pointage.summary.workers.get(id); return { pay: s.pay, extra: s.payExtra }; }, w5.id);
+check("fiche : fixe en dessous, la différence est payée en plus", fx2.pay === 150 && fx2.extra === 50 && (await text("#ws-pay")).includes(eur(150)), JSON.stringify(fx2));
+await page.$eval("#ws-pf", (el) => { el.value = ""; el.dispatchEvent(new Event("change", { bubbles: true })); }); await settle();
+check("fiche : fixe retiré", (await page.evaluate((id) => window.pointage.ctx.workers.get(id).payFixedMonth, w5.id)) === 0 && (await text("#ws-pay")).includes(eur(150)));
 await page.click("#ws-pfill"); await settle(); await sleep(100);
 const pay5 = await page.evaluate((k) => window.pointage.ctx.payRates.get(k), `${w5.id}|${typeCh}`);
 check("fiche : tarif payé recopié sur samedi, dimanche et férié", pay5.weekday === 25 && pay5.saturday === 25 && pay5.sunday === 25 && pay5.holiday === 25
@@ -608,6 +631,11 @@ check("en ligne : total avec commission sur le montant indiqué", (await t2("#ws
 await p2.$eval("#ws-ca", (el) => { el.value = ""; el.dispatchEvent(new Event("change", { bubbles: true })); }); await settle2();
 check("en ligne : montant retiré de la base", (await p2.evaluate(() => JSON.parse(sessionStorage.getItem("fake-db")).commission_bases.length)) === 0);
 await p2.select("#ws-cb", "total"); await settle2();
+// fixe mensuel payé : envoyé dans sa colonne
+await p2.click("#ws-pf"); await p2.keyboard.type("3700"); await p2.keyboard.press("Tab"); await settle2();
+check("en ligne : fixe mensuel enregistré dans sa colonne", (await p2.evaluate(() => JSON.parse(sessionStorage.getItem("fake-db")).workers[0].pay_fixed_month)) === 3700
+  && !("payFixedMonth" in (await p2.evaluate(() => JSON.parse(sessionStorage.getItem("fake-db")).workers[0]))) && (await t2("#ws-pay")).includes(eur(3700)), await t2("#ws-pay"));
+await p2.$eval("#ws-pf", (el) => { el.value = ""; el.dispatchEvent(new Event("change", { bubbles: true })); }); await settle2();
 await p2.$eval("#ws-cp", (el) => { el.value = ""; el.dispatchEvent(new Event("change", { bubbles: true })); }); await settle2();
 await p2.click("#ws-close"); await sleep(150);
 await noLeak("calendrier en ligne", p2);

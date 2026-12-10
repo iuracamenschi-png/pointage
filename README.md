@@ -43,7 +43,10 @@ En dessous de 720 px de large (réglé sur un Samsung Galaxy A55, 412 px ; véri
 - **Tarif payé** à l'ouvrier (son salaire de l'heure) : un montant par type de lieu (chantier, usine…) et par type de jour,
   sans tarif propre à un lieu. Vide = ligne signalée « tarif payé manquant » et comptée à 0 € dans la paie.
 - **Total à facturer** = main-d'œuvre au tarif facturé + frais fixes + frais à rembourser.
-  **Total à payer** à l'ouvrier = heures × tarif payé + frais à rembourser. **Marge** = total à facturer − total à payer.
+  **Total à payer** à l'ouvrier = salaire + frais à rembourser. **Marge** = total à facturer − total à payer.
+- **Salaire** = heures × tarif payé. Si l'ouvrier a un **fixe par mois**, son salaire est le plus élevé des deux :
+  le fixe (dû dès un jour travaillé dans le mois), ou ses heures au tarif payé — la différence est alors payée en plus.
+  Avec un fixe, un tarif payé vide n'est pas signalé : ces heures ne comptent simplement pas.
 - **Frais fixes** d'un ouvrier = forfait par jour travaillé × nombre de jours avec des heures
   + forfait mensuel s'il a travaillé au moins un jour dans le mois
   + commission en % (0 à 100). La commission s'ajoute au total à facturer ; elle se calcule, au choix

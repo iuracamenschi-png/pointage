@@ -137,6 +137,38 @@ assert.equal(rp.totals.payTotal, 1296.68);
 assert.equal(rp.totals.payMissing, 2);
 assert.equal(rp.totals.due, r.totals.due);
 assert.equal(rp.totals.margin, Math.round((r.totals.due - 1296.68) * 100) / 100);
+assert.equal(p1.payFixed, 0);
+assert.equal(p1.payHourly, 990);
+
+// Fixe mensuel garanti : le salaire est le plus élevé du fixe et du travail compté à l'heure
+const withFixed = (fixed, extra = {}) => summarize(makeContext({ ...refP, ...extra, workers: [
+  { id: "W-1", name: "Un", fixedDay: 15, fixedMonth: 0, payFixedMonth: fixed }, { id: "W-2", name: "Deux", fixedDay: 0, fixedMonth: 150 },
+  { id: "W-3", name: "Trois", fixedDay: 0, fixedMonth: 0, payFixedMonth: 500 }, { id: "W-4", name: "Quatre", fixedDay: 0, fixedMonth: 0, payFixedMonth: 900 }] }), entries, expenses);
+const f1 = withFixed(3700).workers.get("W-1");      // travail à l'heure 990 < fixe 3700
+assert.equal(f1.payHourly, 990);
+assert.equal(f1.payFixed, 3700);
+assert.equal(f1.payExtra, 0);
+assert.equal(f1.pay, 3700);
+assert.equal(f1.payTotal, 3752.3, "fixe + frais à rembourser");
+assert.equal(f1.payMissing, 0, "avec un fixe, un tarif payé vide n'est pas signalé");
+assert.equal(f1.total, 1743.3, "ce qui est facturé ne dépend pas du fixe payé");
+assert.equal(f1.margin, Math.round((1743.3 - 3752.3) * 100) / 100, "marge négative quand le fixe dépasse ce qui est facturé");
+const f2 = withFixed(800).workers.get("W-1");       // travail à l'heure 990 > fixe 800 : la différence est payée en plus
+assert.equal(f2.pay, 990);
+assert.equal(f2.payExtra, 190);
+assert.equal(f2.payTotal, 1042.3);
+// seules les heures à l'usine comptent si le tarif payé sur chantier est vide : 4 h × 25 = 100 < 800
+const usineOnly = withFixed(800, { payRates: [{ workerId: "W-1", typeId: "T-us", weekday: 25, saturday: 0, sunday: 0, holiday: 0 }] }).workers.get("W-1");
+assert.equal(usineOnly.payHourly, 100);
+assert.equal(usineOnly.pay, 800);
+assert.equal(usineOnly.payMissing, 0);
+const f3 = withFixed(3700).workers.get("W-3");      // fixe sans aucun tarif payé
+assert.equal(f3.pay, 500);
+assert.equal(f3.payMissing, 0);
+assert.ok(!withFixed(3700).workers.has("W-4"), "aucune heure dans le mois : le fixe n'est pas compté");
+assert.equal(withFixed(3700).totals.pay, 3700 + 254.38 + 500);
+assert.equal(withFixed(3700).totals.payMissing, 0);
+assert.equal(withFixed(0).workers.get("W-1").payMissing, 1, "sans fixe, le tarif manquant reste signalé");
 
 // Commission en % : sur le total à facturer avant commission, ou sur la seule main-d'œuvre
 const ctxC = makeContext({ ...ref, workers: [

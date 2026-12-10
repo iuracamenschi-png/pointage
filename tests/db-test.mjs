@@ -160,13 +160,14 @@ assert.equal((await store.loadRange(e0.date, e0.date)).entries.filter((e) => e.w
 ok("suppression d'un ouvrier sans heures et d'une ligne d'heures");
 
 // 6 ter. Commission : enregistrée et relue ; valeur par défaut pour un ouvrier créé sans elle ; hors limites refusé
-const wC = { id: crypto.randomUUID(), name: "Avec commission", role: null, fixedDay: 0, fixedMonth: 0, commissionPct: 7.5, commissionBase: "labour", active: true };
+const wC = { id: crypto.randomUUID(), name: "Avec commission", role: null, fixedDay: 0, fixedMonth: 0, commissionPct: 7.5, commissionBase: "labour", payFixedMonth: 3700, active: true };
 await store.upsert("workers", wC);
 const wD = { id: crypto.randomUUID(), name: "Sans commission", role: null, fixedDay: 0, fixedMonth: 0, active: true };
 await store.upsert("workers", wD);
 ref = await store.loadRef();
 assert.deepEqual(ref.workers.find((x) => x.id === wC.id), wC);
-assert.deepEqual(ref.workers.find((x) => x.id === wD.id), { ...wD, commissionPct: 0, commissionBase: "total" });
+assert.deepEqual(ref.workers.find((x) => x.id === wD.id), { ...wD, commissionPct: 0, commissionBase: "total", payFixedMonth: 0 });
+await assert.rejects(store.upsert("workers", { ...wC, payFixedMonth: -1 }), /check/i);
 await assert.rejects(store.upsert("workers", { ...wC, commissionPct: 150 }), /check/i);
 await assert.rejects(store.upsert("workers", { ...wC, commissionPct: -1 }), /check/i);
 await assert.rejects(store.upsert("workers", { ...wC, commissionBase: "autre" }), /check/i);

@@ -98,7 +98,8 @@ const emptyHours = () => ({ weekday: 0, saturday: 0, sunday: 0, holiday: 0 });
 /**
  * Synthèse d'une période (en pratique un mois). Deux côtés :
  * - À FACTURER (labour, fixed, refund, total) : heures × tarif facturé + frais fixes + frais à rembourser ;
- * - À PAYER à l'ouvrier (pay, payTotal) : heures × tarif payé + frais à rembourser ;
+ * - À PAYER à l'ouvrier (pay, payTotal) : heures × tarif payé + frais à rembourser ; si l'ouvrier a un fixe
+ *   mensuel (payFixedMonth), son salaire est le plus élevé des deux : le fixe, ou ses heures au tarif payé ;
  * - margin = total à facturer − total à payer.
  * Frais fixes d'un ouvrier : forfait par jour travaillé × nombre de jours avec des heures,
  * plus forfait mensuel s'il a travaillé au moins un jour dans la période,
@@ -115,7 +116,7 @@ export function summarize(ctx, entries, expenses, bases = []) {
     if (!workers.has(id)) {
       workers.set(id, { hours: emptyHours(), hoursTotal: 0, labour: 0, byType: new Map(), bySite: new Map(),
         days: new Set(), missing: 0, lines: [], fixedDay: 0, fixedMonth: 0, commissionPct: 0, commissionBase: "total", commissionOn: 0, commission: 0, commissionMissing: false,
-        fixed: 0, refunds: [], refund: 0, total: 0, pay: 0, payMissing: 0, payTotal: 0, margin: 0 });
+        fixed: 0, refunds: [], refund: 0, total: 0, pay: 0, payHourly: 0, payFixed: 0, payExtra: 0, payMissing: 0, payTotal: 0, margin: 0 });
     }
     return workers.get(id);
   };
@@ -199,6 +200,13 @@ export function summarize(ctx, entries, expenses, bases = []) {
     w.commission = w.commissionPct > 0 ? percentOf(w.commissionOn, w.commissionPct) : 0;
     w.fixed = add(flat, w.commission);
     w.total = add(add(w.labour, w.fixed), w.refund);
+    // Paie : à l'heure, ou fixe mensuel garanti (dû dès un jour travaillé dans le mois). Le plus élevé des deux :
+    // si le travail compté à l'heure dépasse le fixe, la différence (payExtra) est payée en plus.
+    w.payHourly = w.pay;
+    w.payFixed = n > 0 ? num(def.payFixedMonth) : 0;
+    if (num(def.payFixedMonth) > 0) w.payMissing = 0;   // pas payé à l'heure : un tarif vide n'est pas un oubli
+    w.payExtra = w.payFixed > 0 && w.payHourly > w.payFixed ? add(w.payHourly, -w.payFixed) : 0;
+    w.pay = Math.max(w.payHourly, w.payFixed);
     w.payTotal = add(w.pay, w.refund);
     w.margin = add(w.total, -w.payTotal);
     w.lines.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));

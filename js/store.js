@@ -6,7 +6,7 @@ const TABLES = {
   sites: { table: "sites", key: ["id"], cols: { id: "id", name: "name", client: "client", typeId: "type_id", active: "active" } },
   workers: { table: "workers", key: ["id"],
     cols: { id: "id", name: "name", role: "role", fixedDay: "fixed_day", fixedMonth: "fixed_month",
-      commissionPct: "commission_pct", commissionBase: "commission_base", active: "active" } },
+      commissionPct: "commission_pct", commissionBase: "commission_base", payFixedMonth: "pay_fixed_month", active: "active" } },
   rates: { table: "rates", key: ["workerId", "typeId"],
     cols: { workerId: "worker_id", typeId: "type_id", weekday: "weekday", saturday: "saturday", sunday: "sunday", holiday: "holiday" } },
   // Ce que l'ouvrier est payé de l'heure, par type de lieu. « rates » et « siteRates » sont les tarifs facturés au client.

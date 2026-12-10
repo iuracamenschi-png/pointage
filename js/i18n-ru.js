@@ -198,6 +198,10 @@ export const RU = {
   "{} ligne{} sans tarif payé : {} salaire est compté à 0 €. ": "{0} {0|строка|строки|строк} без ставки оплаты: зарплата считается как 0 €. ",
   "{} ligne{} sans tarif payé : {} salaire est compté à 0 €. Ouvrez la fiche de l'ouvrier et remplissez « Ce que je paie à l'ouvrier ».":
     "{0} {0|строка|строки|строк} без ставки оплаты: зарплата считается как 0 €. Откройте карточку рабочего и заполните «Сколько я плачу рабочему».",
+  "Fixe par mois (€)": "Фикс в месяц (€)", "Fixe": "Фикс", "Travail à l'heure": "Работа по часам", "Fixe du mois": "Фикс за месяц",
+  "Dépassement payé en plus": "Доплата сверх фикса", "fixe {}": "фикс {0}", "fixe {} + {} de dépassement": "фикс {0} + {1} сверх фикса",
+  "Salaire fixe du mois, à la place du paiement à l'heure : dû dès un jour travaillé dans le mois. Si ses heures au tarif payé ci-dessus dépassent ce fixe, la différence lui est payée en plus. Laissez vide ou à 0 le tarif des heures qui ne doivent pas compter.":
+    "Фиксированная зарплата за месяц вместо почасовой оплаты: начисляется, если в месяце отработан хотя бы один день. Если его часы по ставке оплаты выше превышают этот фикс, разница выплачивается дополнительно. Оставьте пустой или равной 0 ставку для часов, которые не должны учитываться.",
   "Voir la paie": "Открыть зарплату", "À payer aux ouvriers": "К выплате рабочим", "Marge": "Маржа",
   // Écran Paie
   "Paie": "Зарплата", "Paie · {}": "Зарплата · {0}", "Paie de {}": "Зарплата за {0}", "Salaires": "Зарплаты", "Salaire": "Зарплата",

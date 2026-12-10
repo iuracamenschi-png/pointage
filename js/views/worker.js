@@ -41,7 +41,9 @@ export function openWorkerSheet(app, workerId, opts = {}) {
     catch (err) { toast("Non enregistré : " + err.message, "error"); caIn.value = monthBase(); }
   });
   caIn.addEventListener("change", saveBase);
+  const pfIn = h("input", { type: "text", inputmode: "decimal", class: "money", id: "ws-pf", value: fmtField(worker.payFixedMonth || ""), placeholder: "0" });
   const resetIdentity = () => {
+    pfIn.value = fmtField(worker.payFixedMonth || "");
     nameIn.value = worker.name || ""; roleIn.value = worker.role || ""; activeIn.checked = worker.active !== false;
     fdIn.value = fmtField(worker.fixedDay || ""); fmIn.value = fmtField(worker.fixedMonth || "");
     cpIn.value = fmtField(worker.commissionPct || ""); cbIn.value = baseOf(worker.commissionBase);
@@ -50,11 +52,12 @@ export function openWorkerSheet(app, workerId, opts = {}) {
   const saveIdentity = tracked(async () => {
     if (!nameIn.value.trim()) { toast("Le nom ne peut pas être vide.", "error"); resetIdentity(); return; }
     const d = readMoney(fdIn, { allowEmpty: false }), m = readMoney(fmIn, { allowEmpty: false });
-    if (d === undefined || m === undefined) { resetIdentity(); return; }
+    const pf = readMoney(pfIn, { allowEmpty: false });
+    if (d === undefined || m === undefined || pf === undefined) { resetIdentity(); return; }
     const pct = parseMoney(cpIn.value.replace("%", "")) ?? 0;
     if (Number.isNaN(pct) || pct < 0 || pct > 100) { toast("Commission non valide : un pourcentage entre 0 et 100, par exemple 5 ou 7,5.", "error"); resetIdentity(); return; }
     const next = { ...worker, name: nameIn.value.trim(), role: roleIn.value.trim() || null, fixedDay: d, fixedMonth: m,
-      commissionPct: pct, commissionBase: baseOf(cbIn.value), active: activeIn.checked };
+      commissionPct: pct, commissionBase: baseOf(cbIn.value), payFixedMonth: pf, active: activeIn.checked };
     try {
       await app.saveRef("workers", next);
       Object.assign(worker, next);
@@ -63,7 +66,7 @@ export function openWorkerSheet(app, workerId, opts = {}) {
       refresh();
     } catch (err) { toast("Non enregistré : " + err.message, "error"); resetIdentity(); }
   });
-  for (const el of [nameIn, roleIn, activeIn, fdIn, fmIn, cpIn, cbIn]) el.addEventListener("change", saveIdentity);
+  for (const el of [nameIn, roleIn, activeIn, fdIn, fmIn, cpIn, cbIn, pfIn]) el.addEventListener("change", saveIdentity);
 
   // ---------------------------------------------------------------- ce que je paie à l'ouvrier, par type de lieu
   const payOf = (typeId) => app.ctx.payRates.get(workerId + "|" + typeId) || { workerId, typeId, weekday: null, saturday: null, sunday: null, holiday: null };
@@ -166,7 +169,10 @@ export function openWorkerSheet(app, workerId, opts = {}) {
       types.length ? h("div", { class: "sheet-scroll" }, h("table", { class: "list form-table sheet-table", id: "ws-pay-rates" },
         h("thead", null, h("tr", null, h("th", null, "Type de lieu"), DAY_TYPES.map((d) => h("th", { class: "num" }, DAY_LABELS[d])))),
         h("tbody", null, payRows))) : null,
-      h("div", { class: "form-row" }, payFillBtn, h("span", { class: "muted hint" }, "Son salaire de l'heure : un montant sur chantier, un autre à l'usine. Il sert à calculer ce que vous lui devez et votre marge ; il n'entre pas dans ce qui est facturé. Une case vide = heures comptées à 0 € dans la paie."))),
+      h("div", { class: "form-row" }, payFillBtn, h("span", { class: "muted hint" }, "Son salaire de l'heure : un montant sur chantier, un autre à l'usine. Il sert à calculer ce que vous lui devez et votre marge ; il n'entre pas dans ce qui est facturé. Une case vide = heures comptées à 0 € dans la paie.")),
+      h("div", { class: "form-row" },
+        h("div", { class: "field narrow" }, h("label", { for: "ws-pf" }, "Fixe par mois (€)"), pfIn),
+        h("span", { class: "muted hint" }, "Salaire fixe du mois, à la place du paiement à l'heure : dû dès un jour travaillé dans le mois. Si ses heures au tarif payé ci-dessus dépassent ce fixe, la différence lui est payée en plus. Laissez vide ou à 0 le tarif des heures qui ne doivent pas compter."))),
     h("section", { class: "sheet-section" },
       h("h3", null, "Tarifs facturés par lieu (€/h)"),
       h("p", { class: "muted hint" }, "Laissez vide pour appliquer le tarif de base, rappelé en gris dans la case. Remplissez pour donner à cet ouvrier un tarif propre à ce lieu."),

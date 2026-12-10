@@ -42,7 +42,8 @@ export function renderPay(app, root) {
         const w = sum.workers.get(id);
         return h("tr", { tabindex: "0", dataset: { id }, onclick: () => { ui.workerId = id; app.render(); },
           onkeydown: (e) => { if (e.key === "Enter") { ui.workerId = id; app.render(); } } },
-        h("th", { scope: "row" }, app.workerName(id), w.payMissing ? h("span", { class: "chip warn" }, "Tarif payé manquant") : null),
+        h("th", { scope: "row" }, app.workerName(id), w.payFixed ? h("span", { class: "chip" }, "Fixe") : null,
+          w.payMissing ? h("span", { class: "chip warn" }, "Tarif payé manquant") : null),
         h("td", { class: "num" }, fmtNum(w.hoursTotal)), h("td", { class: "num" }, fmtEur(w.pay)), h("td", { class: "num" }, fmtEur(w.refund)),
         h("td", { class: "num strong" }, fmtEur(w.payTotal)), h("td", { class: "num" }, fmtEur(w.total)), h("td", { class: "num" }, fmtEur(w.margin)));
       })),
@@ -64,7 +65,9 @@ export function renderPay(app, root) {
       h("button", { type: "button", class: "btn", id: "pay-export-one", onclick: () => exportText(`paie-${app.workerName(id).replace(/[^\p{L}\p{N}]+/gu, "-")}-${app.monthKey()}.csv`, toCsv([
         ["Date", "Jour", "Lieu", "Type de lieu", "Heures", "Tarif payé", "Montant"],
         ...w.lines.map((l) => [fmtDate(l.date), DAY_LABELS[l.type], app.siteName(l.siteId), siteType(l.siteId), l.hours, l.payRate, l.payAmount]),
-        [], ["Salaire", "", "", "", w.hoursTotal, "", w.pay],
+        [], ...(w.payFixed ? [["Travail à l'heure", "", "", "", w.hoursTotal, "", w.payHourly], ["Fixe du mois", "", "", "", "", "", w.payFixed],
+          ...(w.payExtra ? [["Dépassement payé en plus", "", "", "", "", "", w.payExtra]] : [])] : []),
+        ["Salaire", "", "", "", w.hoursTotal, "", w.pay],
         ...w.refunds.map((x) => ["Remboursement " + fmtDate(x.date), "", x.siteId ? app.siteName(x.siteId) : "", x.category || "", "", "", Number(x.amount)]),
         ["Total à payer", "", "", "", "", "", w.payTotal]])) }, "Exporter en CSV")));
 
@@ -74,7 +77,9 @@ export function renderPay(app, root) {
       h("section", { class: "kpis" },
         h("div", { class: "kpi" }, h("span", { class: "kpi-label" }, "Heures"), h("span", { class: "kpi-value" }, tr(fmtNum(w.hoursTotal) + " h")),
           h("span", { class: "kpi-sub" }, T`${w.days.size} jour${w.days.size > 1 ? "s" : ""} travaillé${w.days.size > 1 ? "s" : ""}`)),
-        h("div", { class: "kpi" }, h("span", { class: "kpi-label" }, "Salaire"), h("span", { class: "kpi-value" }, fmtEur(w.pay))),
+        h("div", { class: "kpi" }, h("span", { class: "kpi-label" }, "Salaire"), h("span", { class: "kpi-value", id: "pay-worker-salary" }, fmtEur(w.pay)),
+          w.payFixed ? h("span", { class: "kpi-sub", id: "pay-worker-fixed" },
+            w.payExtra ? T`fixe ${fmtEur(w.payFixed)} + ${fmtEur(w.payExtra)} de dépassement` : T`fixe ${fmtEur(w.payFixed)}`) : null),
         h("div", { class: "kpi" }, h("span", { class: "kpi-label" }, "À rembourser"), h("span", { class: "kpi-value" }, fmtEur(w.refund))),
         h("div", { class: "kpi strong" }, h("span", { class: "kpi-label" }, "Total à payer"), h("span", { class: "kpi-value", id: "pay-worker-total" }, fmtEur(w.payTotal)))),
       w.payMissing ? h("p", { class: "alert warn" }, T`${w.payMissing} ligne${w.payMissing > 1 ? "s" : ""} sans tarif payé : montant compté à 0 €.`) : null,
@@ -86,11 +91,14 @@ export function renderPay(app, root) {
         h("tbody", null, w.lines.map((l) => h("tr", null, h("td", null, fmtDate(l.date)),
           h("td", null, h("span", { class: "chip " + l.type }, DAY_LABELS[l.type])), h("td", null, app.siteName(l.siteId)), h("td", null, siteType(l.siteId)),
           h("td", { class: "num" }, fmtNum(l.hours)),
-          h("td", { class: "num" }, l.paySource === "none" ? h("span", { class: "chip warn" }, "Manquant") : fmtEur(l.payRate)),
+          h("td", { class: "num" }, l.paySource !== "none" ? fmtEur(l.payRate) : w.payFixed ? "–" : h("span", { class: "chip warn" }, "Manquant")),
           h("td", { class: "num" }, fmtEur(l.payAmount))))),
         h("tfoot", null,
           [...w.byType].sort((a, b) => app.typeName(a[0]).localeCompare(app.typeName(b[0]), "fr")).map(([typeId, v]) =>
             h("tr", { class: "sub" }, h("th", { colspan: "4", scope: "row" }, "Sous-total " + app.typeName(typeId)), h("td", { class: "num" }, fmtNum(v.hours)), h("td", null, ""), h("td", { class: "num" }, fmtEur(v.pay)))),
+          w.payFixed ? h("tr", { class: "sub", id: "pay-hourly-row" }, h("th", { colspan: "4", scope: "row" }, "Travail à l'heure"), h("td", null, ""), h("td", null, ""), h("td", { class: "num" }, fmtEur(w.payHourly))) : null,
+          w.payFixed ? h("tr", { class: "sub", id: "pay-fixed-row" }, h("th", { colspan: "4", scope: "row" }, "Fixe du mois"), h("td", null, ""), h("td", null, ""), h("td", { class: "num" }, fmtEur(w.payFixed))) : null,
+          w.payExtra ? h("tr", { class: "sub", id: "pay-extra-row" }, h("th", { colspan: "4", scope: "row" }, "Dépassement payé en plus"), h("td", null, ""), h("td", null, ""), h("td", { class: "num" }, fmtEur(w.payExtra))) : null,
           h("tr", { class: "total" }, h("th", { colspan: "4", scope: "row" }, "Salaire"), h("td", { class: "num" }, fmtNum(w.hoursTotal)), h("td", null, ""), h("td", { class: "num" }, fmtEur(w.pay))))))
         : h("p", { class: "muted" }, "Aucune heure ce mois."),
 
