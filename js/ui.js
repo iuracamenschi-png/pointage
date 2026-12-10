@@ -135,7 +135,7 @@ export function openModal({ title, body, actions = [], wide = false, onClose, id
   modalStack.push(me);
   document.addEventListener("keydown", onKey, true);
   const first = box.querySelector(".modal-body input:not([type=checkbox]), .modal-body select, .modal-body textarea, .modal-actions .btn.primary, .modal-actions .btn");
-  if (first) first.focus();
+  if (first) first.focus({ preventScroll: true });
   return { close, box };
 }
 

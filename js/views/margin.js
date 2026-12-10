@@ -16,7 +16,8 @@ const money = (v) => h("td", { class: "num" + (v < 0 ? " neg" : "") }, fmtEur(v)
 export function openMarginDialog(app, workerId = null) {
   const sum = app.summary;
   const body = h("div", { class: "sheet margin-view" });
-  const show = (id) => { fill(body, id && sum.workers.has(id) ? worker(id) : overall()); body.scrollIntoView({ block: "start" }); };
+  // En changeant de vue (mois entier ↔ un ouvrier), on revient en haut de la fenêtre, titre compris.
+  const show = (id) => { fill(body, id && sum.workers.has(id) ? worker(id) : overall()); const back = body.closest(".modal-back"); if (back) back.scrollTop = 0; };
 
   const line = (label, value, cls) => h("tr", { class: cls || null }, h("th", { scope: "row" }, label), h("td", { class: "num" }, value));
   const warnings = (missing, payMissing) => [

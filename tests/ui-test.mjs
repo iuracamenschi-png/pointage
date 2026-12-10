@@ -89,6 +89,9 @@ check("pas d'alerte tarif payé", (await page.$eval("#pay-alert", (el) => el.hid
 // par lieu : Alpha 6504 − (64 h × 28 + 10 h × 35 + 72 h × 26 = 4014) = 2490 ; Beta 5816 − 3622 = 2194 ; Usine 152 − 100 = 52 ; + 405 non répartis = 5141
 const alphaId = await page.evaluate(() => window.pointage.ref.sites.find((x) => x.name.startsWith("Chantier Alpha")).id);
 await page.click("#kpi-margin-tile"); await page.waitForSelector("#margin-dialog");
+// la fenêtre s'ouvre en haut, titre visible (le focus sur « Fermer », en pied, ne doit pas la faire défiler)
+const opened = await page.evaluate(() => ({ scroll: document.querySelector(".modal-back").scrollTop, top: document.querySelector("#margin-dialog .modal-head").getBoundingClientRect().top }));
+check("marge : la fenêtre s'ouvre en haut, titre visible", opened.scroll === 0 && opened.top >= 0, JSON.stringify(opened));
 const calcAll = await text("#margin-calc");
 check("marge : le calcul du mois", (await text("#margin-total")) === eur(5141) && calcAll.includes("+ " + eur(12472)) && calcAll.includes("+ " + eur(405)) && calcAll.includes("− " + eur(7736))
   && calcAll.includes("− " + eur(62.4)) && calcAll.includes(eur(12939.4)) && calcAll.includes(eur(7798.4)), calcAll);
@@ -99,7 +102,9 @@ check("marge : par lieu, avec ce qui n'est pas réparti", (await text(`#margin-s
   && (await page.$("#margin-unallocated-topup")) === null && (await text("#margin-sites-total")) === eur(5141), await text("#margin-sites"));
 await shot("01e-marge"); await noLeak("marge du mois");
 // détail d'un ouvrier : 3832 + 165 de forfaits + 62,40 − 2354 − 62,40 = 1643 ; Alpha 3480 − 2142 = 1338, Beta 200 − 112 = 88, Usine 152 − 100 = 52, + 165 non répartis
+await page.evaluate(() => { document.querySelector(".modal-back").scrollTop = 300; });
 await page.click(`#margin-workers tr[data-id="${w1.id}"]`); await sleep(120);
+check("marge : le détail d'un ouvrier s'affiche depuis le haut", (await page.evaluate(() => document.querySelector(".modal-back").scrollTop)) === 0);
 const calcOne = await text("#margin-calc");
 check("marge : détail d'un ouvrier", (await text("#margin-total")) === eur(1643) && calcOne.includes("+ " + eur(3832)) && calcOne.includes("+ " + eur(165)) && calcOne.includes("− " + eur(2354))
   && (await text("#margin-sites")).includes(eur(1338)) && (await text("#margin-sites")).includes(eur(88)) && (await text("#margin-sites-total")) === eur(1643), calcOne);
