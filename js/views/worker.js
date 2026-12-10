@@ -4,6 +4,7 @@ import { T, tr } from "../i18n.js";
 import { DAY_LABELS, DAY_TYPES } from "../calc.js";
 import { h, fill, fmtEur, fmtNum, fmtField, readMoney, parseMoney, toast, select, byName, openModal } from "../ui.js";
 import { overrideRow, overrideHead } from "./rategrid.js";
+import { openMarginDialog } from "./margin.js";
 
 export function openWorkerSheet(app, workerId, opts = {}) {
   const found = app.ctx.workers.get(workerId);
@@ -150,7 +151,8 @@ export function openWorkerSheet(app, workerId, opts = {}) {
     }
     fill(monthLine, T`${app.monthLabel()} : ${fmtNum(s.hoursTotal)} h · main-d'œuvre ${fmtEur(s.labour)} · frais fixes ${fmtEur(s.fixed)} · à rembourser ${fmtEur(s.refund)} · `,
       h("strong", { id: "ws-total" }, "total à facturer " + fmtEur(s.total)),
-      h("span", { id: "ws-pay" }, T` · à payer à l'ouvrier ${fmtEur(s.payTotal)} · marge ${fmtEur(s.margin)}`),
+      h("span", { id: "ws-pay" }, T` · à payer à l'ouvrier ${fmtEur(s.payTotal)} · `,
+        h("button", { type: "button", class: "link" + (s.margin < 0 ? " neg" : ""), id: "ws-margin", title: "Voir d'où vient la marge", onclick: () => openMarginDialog(app, workerId) }, T`marge ${fmtEur(s.margin)}`)),
       s.payMissing ? h("span", { class: "chip warn", id: "ws-pay-missing" }, T`${s.payMissing} ligne${s.payMissing > 1 ? "s" : ""} sans tarif payé`) : null,
       s.missing ? h("span", { class: "chip warn" }, T`${s.missing} ligne${s.missing > 1 ? "s" : ""} sans tarif`) : null,
       s.commissionMissing ? h("span", { class: "chip warn", id: "ws-commission-missing" }, "Commission : montant à indiquer") : null);

@@ -234,6 +234,16 @@ input.note { width: 100%; min-width: 160px; }
 .sheet-month { background: var(--surface-2); border-radius: var(--radius); padding: 9px 12px; font-size: 13px; font-variant-numeric: tabular-nums; }
 .sheet-section { display: flex; flex-direction: column; gap: 8px; }
 .sheet-section h3 { margin: 0; }
+/* Marge : cliquable, pour voir d'où elle vient ; en rouge quand elle est négative. */
+.kpi.clickable { cursor: pointer; }
+.kpi.clickable:hover, .kpi.clickable:focus-visible { border-color: var(--brand); }
+.neg, .kpi-value.neg { color: var(--bad); }
+.margin-link { font-weight: 400; }
+.calc th { font-weight: 400; }
+.calc tr.sub th, .calc tr.sub td { font-weight: 600; background: var(--surface-2); }
+.calc tr.total th, .calc tr.total td { font-weight: 700; font-size: 1.05em; }
+.margin-view table.list { width: 100%; }
+.margin-view .list th.wrap { white-space: normal; font-weight: 400; }
 /* Ce que l'on paie à l'ouvrier : repère de couleur pour ne pas le confondre avec ce qui est facturé. */
 #ws-pay-section { border-left: 3px solid var(--brand); padding-left: 12px; }
 .sheet-section .form-row { align-items: center; }
@@ -389,6 +399,10 @@ table.sheet-table { width: 100%; }
   #st-sites th:nth-child(2), #st-sites td:nth-child(2), #st-sites th:nth-child(3), #st-sites td:nth-child(3),
   #st-sites th:nth-child(5), #st-sites td:nth-child(5), #st-sites th:nth-child(6), #st-sites td:nth-child(6) { display: none; }
   #st-workers tbody th, #st-sites tbody th { white-space: normal; }
+  /* D'où vient la marge : nom, facturé, payé, marge ; heures et marge par heure masquées pour tout voir sans défiler */
+  .margin-view .opt { display: none; }
+  .margin-view .table-scroll .list tbody th { white-space: normal; }
+  .margin-view .list th, .margin-view .list td { padding-left: 8px; padding-right: 8px; }
   /* Paie : nom, total à payer, marge */
   #pay-table th:nth-child(2), #pay-table td:nth-child(2), #pay-table th:nth-child(3), #pay-table td:nth-child(3),
   #pay-table th:nth-child(4), #pay-table td:nth-child(4), #pay-table th:nth-child(6), #pay-table td:nth-child(6) { display: none; }

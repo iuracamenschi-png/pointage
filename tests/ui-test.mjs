@@ -84,12 +84,43 @@ check("paie ex1 : salaire, total à payer, marge", payW1.pay === 2354 && payW1.p
 check("kpi : total à facturer, à payer, marge", (await text("#kpi-due")) === eur(expectDue) && (await text("#kpi-pay")) === eur(7798.4) && (await text("#kpi-margin")) === eur(5141)
   && (await page.$eval("#kpi-due", (el) => el.parentElement.querySelector(".kpi-label").textContent)) === "Total à facturer", `${await text("#kpi-pay")} / ${await text("#kpi-margin")}`);
 check("pas d'alerte tarif payé", (await page.$eval("#pay-alert", (el) => el.hidden)) && (await text("#kpi-pay-sub")) === "");
+// d'où vient la marge : un clic sur la tuile ouvre le calcul du mois
+// facturé : main-d'œuvre 12 472 + frais fixes 405 + remboursements 62,40 ; payé : salaires 7736 + 62,40 ; marge 5141
+// par lieu : Alpha 6504 − (64 h × 28 + 10 h × 35 + 72 h × 26 = 4014) = 2490 ; Beta 5816 − 3622 = 2194 ; Usine 152 − 100 = 52 ; + 405 non répartis = 5141
+const alphaId = await page.evaluate(() => window.pointage.ref.sites.find((x) => x.name.startsWith("Chantier Alpha")).id);
+await page.click("#kpi-margin-tile"); await page.waitForSelector("#margin-dialog");
+const calcAll = await text("#margin-calc");
+check("marge : le calcul du mois", (await text("#margin-total")) === eur(5141) && calcAll.includes("+ " + eur(12472)) && calcAll.includes("+ " + eur(405)) && calcAll.includes("− " + eur(7736))
+  && calcAll.includes("− " + eur(62.4)) && calcAll.includes(eur(12939.4)) && calcAll.includes(eur(7798.4)), calcAll);
+const firstWorker = await text("#margin-workers tbody tr");
+check("marge : par ouvrier, le plus rentable d'abord, avec la marge par heure", firstWorker.includes("Ouvrier exemple 1") && firstWorker.includes(eur(1643)) && firstWorker.includes(eur(20.04))
+  && (await text("#margin-workers tbody tr:last-child")).includes(eur(900)), firstWorker);
+check("marge : par lieu, avec ce qui n'est pas réparti", (await text(`#margin-sites tr[data-id="${alphaId}"]`)).includes(eur(2490)) && (await text("#margin-unallocated-fixed")).includes(eur(405))
+  && (await page.$("#margin-unallocated-topup")) === null && (await text("#margin-sites-total")) === eur(5141), await text("#margin-sites"));
+await shot("01e-marge"); await noLeak("marge du mois");
+// détail d'un ouvrier : 3832 + 165 de forfaits + 62,40 − 2354 − 62,40 = 1643 ; Alpha 3480 − 2142 = 1338, Beta 200 − 112 = 88, Usine 152 − 100 = 52, + 165 non répartis
+await page.click(`#margin-workers tr[data-id="${w1.id}"]`); await sleep(120);
+const calcOne = await text("#margin-calc");
+check("marge : détail d'un ouvrier", (await text("#margin-total")) === eur(1643) && calcOne.includes("+ " + eur(3832)) && calcOne.includes("+ " + eur(165)) && calcOne.includes("− " + eur(2354))
+  && (await text("#margin-sites")).includes(eur(1338)) && (await text("#margin-sites")).includes(eur(88)) && (await text("#margin-sites-total")) === eur(1643), calcOne);
+await shot("01f-marge-ouvrier"); await noLeak("marge d'un ouvrier");
+await page.click("#margin-back"); await sleep(100);
+check("marge : retour au mois entier", (await text("#margin-total")) === eur(5141) && (await page.$("#margin-workers")) !== null);
+await page.click("#margin-close"); await sleep(100);
+check("marge : fenêtre fermée", (await page.$("#margin-dialog")) === null);
 await page.click("#tab-paie"); await page.waitForSelector("#pay-table");
 check("paie : totaux", (await text("#pay-salary")) === eur(7736) && (await text("#pay-total")) === eur(7798.4) && (await text("#pay-billed")) === eur(expectDue) && (await text("#pay-margin")) === eur(5141),
   `${await text("#pay-salary")} / ${await text("#pay-total")} / ${await text("#pay-margin")}`);
 const payRow = await text(`#pay-table tr[data-id="${w1.id}"]`);
 check("paie : ligne de l'ouvrier 1", payRow.includes(eur(2354)) && payRow.includes(eur(2416.4)) && payRow.includes(eur(4059.4)) && payRow.includes(eur(1643)), payRow);
 check("paie : aucun tarif payé manquant", (await page.$("#pay-missing")) === null);
+// un clic sur la marge d'un ouvrier ouvre son explication, sans quitter la liste
+await page.click(`#pay-table tr[data-id="${w1.id}"] .margin-link`); await page.waitForSelector("#margin-dialog");
+check("paie : clic sur la marge d'un ouvrier", (await text("#margin-total")) === eur(1643) && (await page.$("#margin-back")) !== null && (await page.$("#pay-statement")) === null);
+await page.click("#margin-close"); await sleep(100);
+await page.click("#pay-margin-tile"); await page.waitForSelector("#margin-dialog");
+check("paie : clic sur la marge du mois", (await text("#margin-total")) === eur(5141));
+await page.keyboard.press("Escape"); await sleep(100);
 await shot("01b-paie"); await noLeak("paie");
 await page.click(`#pay-table tr[data-id="${w1.id}"]`); await page.waitForSelector("#pay-statement");
 const paySheet = await text("#pay-statement");
@@ -102,6 +133,11 @@ const setFixed = async (v) => { await page.evaluate(async (id, value) => { const
 await setFixed(3000);
 check("paie : fixe au-dessus du travail à l'heure", (await text("#pay-worker-salary")) === eur(3000) && (await text("#pay-worker-total")) === eur(3062.4) && (await text("#pay-worker-fixed")) === "fixe " + eur(3000)
   && (await text("#pay-hourly-row")).includes(eur(2354)) && (await text("#pay-fixed-row")).includes(eur(3000)) && (await page.$("#pay-extra-row")) === null, `${await text("#pay-worker-salary")} / ${await text("#pay-worker-fixed")}`);
+// la marge avec un fixe : 4059,40 − (3000 + 62,40) = 997 ; le complément de 646 pour atteindre le fixe n'est rattaché à aucun lieu
+await page.click("#pay-margin-one"); await page.waitForSelector("#margin-dialog");
+check("marge : ouvrier au fixe", (await text("#margin-total")) === eur(997) && (await text("#margin-calc")).includes("− " + eur(3000)) && (await text("#margin-calc")).includes(eur(2354))
+  && (await text("#margin-sites")).includes(eur(-646)) && (await text("#margin-sites-total")) === eur(997), await text("#margin-calc"));
+await noLeak("marge avec fixe"); await page.click("#margin-close"); await sleep(100);
 await setFixed(2000);
 check("paie : travail à l'heure au-dessus du fixe, différence payée en plus", (await text("#pay-worker-salary")) === eur(2354) && (await text("#pay-worker-total")) === eur(2416.4)
   && (await text("#pay-extra-row")).includes(eur(354)) && (await text("#pay-worker-fixed")).includes(eur(354)), `${await text("#pay-worker-salary")} / ${await text("#pay-worker-fixed")}`);
@@ -187,6 +223,11 @@ check("fiche : tarif payé manquant signalé", (await page.$("#ws-pay-missing"))
 await page.click(`#ws-p-${typeCh}-weekday`); await page.keyboard.type("25"); await page.keyboard.press("Tab"); await settle();
 check("fiche : à payer et marge", (await text("#ws-pay")).includes(eur(150)) && (await text("#ws-pay")).includes(eur(102.5)) && (await page.$("#ws-pay-missing")) === null
   && (await text("#ws-total")) === "total à facturer " + eur(252.5), await text("#ws-pay"));
+// la marge de la fiche est cliquable : l'explication s'ouvre par-dessus, la fiche reste ouverte
+await page.click("#ws-margin"); await page.waitForSelector("#margin-dialog");
+check("fiche : clic sur la marge", (await text("#margin-total")) === eur(102.5) && (await text("#margin-calc")).includes("− " + eur(150)));
+await page.click("#margin-close"); await sleep(100);
+check("fiche toujours ouverte après l'explication de la marge", (await page.$("#worker-sheet")) !== null && (await page.$("#margin-dialog")) === null);
 // fixe par mois dans la fiche : 6 h × 25 = 150 à l'heure. Fixe de 400 → payé 400 (marge 252,50 − 400) ; fixe de 100 → payé 150
 await page.click("#ws-pf"); await page.keyboard.type("400"); await page.keyboard.press("Tab"); await settle();
 const fx1 = await page.evaluate((id) => { const s = window.pointage.summary.workers.get(id); return { pay: s.pay, extra: s.payExtra, margin: s.margin, missing: s.payMissing }; }, w5.id);
@@ -445,6 +486,8 @@ await page.click("#tab-jour"); await page.waitForSelector("#day-add"); await ru(
 await page.click("#add-team"); await page.waitForSelector("#team-ok"); await ru("équipe"); await page.keyboard.press("Escape"); await sleep(50);
 await page.click("#tab-frais"); await page.waitForSelector("#exp-form"); await ru("frais");
 await page.click("#tab-paie"); await page.waitForSelector("#pay-table"); await ru("paie");
+await page.click("#pay-margin-tile"); await page.waitForSelector("#margin-dialog"); await ru("marge du mois");
+await page.click("#margin-workers tbody tr"); await sleep(120); await ru("marge d'un ouvrier"); await page.click("#margin-close"); await sleep(100);
 await page.click("#pay-table tbody tr"); await page.waitForSelector("#pay-statement"); await ru("paie d'un ouvrier"); await page.click("#pay-back"); await sleep(100);
 await page.click("#tab-parametres"); await page.click("#set-tarifs"); await page.waitForSelector("#rates-table"); await page.click("#rate-kind-pay"); await sleep(100); await ru("tarifs payés"); await page.click("#rate-kind-bill"); await sleep(100);
 await page.click("#tab-releves"); await sleep(100); await page.click("#st-ouvriers"); await page.waitForSelector("#st-workers"); await ru("relevés");
@@ -752,6 +795,11 @@ await p3.screenshot({ path: new URL("shots/22-telephone-jour.png", import.meta.u
 await p3.click("#tab-releves"); await p3.waitForSelector("#st-workers");
 check("téléphone : relevés réduits au nom, aux heures et au total", (await p3.$$eval("#st-workers thead th", (l) => l.filter((el) => el.offsetParent !== null).map((el) => el.textContent))).join("|") === "Ouvrier|Total h|Total à facturer");
 await p3.click("#tab-paie"); await p3.waitForSelector("#pay-table");
+await p3.click("#pay-margin-tile"); await p3.waitForSelector("#margin-dialog"); await sleep(150);
+check("téléphone : explication de la marge en plein écran, sans débordement", (await p3.$eval("#margin-dialog", (el) => Math.round(el.getBoundingClientRect().width) === window.innerWidth))
+  && (await p3.$eval(".modal-back", (el) => el.scrollWidth <= el.clientWidth)) && (await fits(p3)));
+await p3.screenshot({ path: new URL("shots/25-telephone-marge.png", import.meta.url).pathname });
+await p3.evaluate(() => document.querySelector("#margin-dialog .modal-head button").click()); await sleep(150);
 check("téléphone : paie réduite au nom, au total à payer et à la marge", (await p3.$$eval("#pay-table thead th", (l) => l.filter((el) => el.offsetParent !== null).map((el) => el.textContent))).join("|") === "Ouvrier|Total à payer|Marge");
 check("téléphone : six onglets lisibles, sans chevauchement", await p3.$$eval(".tabs .tab", (l) => l.length === 6 && l.every((el) => el.scrollWidth <= el.clientWidth + 1)));
 await p3.screenshot({ path: new URL("shots/24-telephone-paie.png", import.meta.url).pathname });

@@ -4,6 +4,11 @@ import { T, tr } from "../i18n.js";
 import { DAY_LABELS } from "../calc.js";
 import { h, fmtEur, fmtNum, fmtDate, exportText, toCsv, framed } from "../ui.js";
 import { openWorkerSheet } from "./worker.js";
+import { openMarginDialog } from "./margin.js";
+
+/** Marge cliquable : ouvre « D'où vient la marge », pour un ouvrier ou pour tout le mois. */
+const marginLink = (app, value, workerId, id) => h("button", { type: "button", class: "link margin-link" + (value < 0 ? " neg" : ""), id: id || null, title: "Voir d'où vient la marge",
+  onclick: (e) => { e.stopPropagation(); openMarginDialog(app, workerId); } }, fmtEur(value));
 
 const nameSort = (name) => (a, b) => name(a).localeCompare(name(b), "fr", { numeric: true });
 
@@ -28,7 +33,10 @@ export function renderPay(app, root) {
       h("div", { class: "kpi" }, h("span", { class: "kpi-label" }, "Frais à rembourser"), h("span", { class: "kpi-value" }, fmtEur(t.refund))),
       h("div", { class: "kpi strong" }, h("span", { class: "kpi-label" }, "Total à payer aux ouvriers"), h("span", { class: "kpi-value", id: "pay-total" }, fmtEur(t.payTotal))),
       h("div", { class: "kpi" }, h("span", { class: "kpi-label" }, "Total à facturer"), h("span", { class: "kpi-value", id: "pay-billed" }, fmtEur(t.due))),
-      h("div", { class: "kpi" }, h("span", { class: "kpi-label" }, "Marge"), h("span", { class: "kpi-value", id: "pay-margin" }, fmtEur(t.margin)))));
+      h("div", { class: "kpi clickable", id: "pay-margin-tile", role: "button", tabindex: "0", onclick: () => openMarginDialog(app),
+        onkeydown: (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openMarginDialog(app); } } },
+      h("span", { class: "kpi-label" }, "Marge"), h("span", { class: "kpi-value" + (t.margin < 0 ? " neg" : ""), id: "pay-margin" }, fmtEur(t.margin)),
+      h("span", { class: "kpi-sub" }, "Voir d'où elle vient ›"))));
     root.append(h("div", { class: "actions-bar no-print" },
       framed ? null : h("button", { type: "button", class: "btn", onclick: () => window.print() }, "Imprimer"),
       h("button", { type: "button", class: "btn", id: "pay-export", onclick: () => exportText(`paie-${app.monthKey()}.csv`, toCsv([
@@ -45,12 +53,12 @@ export function renderPay(app, root) {
         h("th", { scope: "row" }, app.workerName(id), w.payFixed ? h("span", { class: "chip" }, "Fixe") : null,
           w.payMissing ? h("span", { class: "chip warn" }, "Tarif payé manquant") : null),
         h("td", { class: "num" }, fmtNum(w.hoursTotal)), h("td", { class: "num" }, fmtEur(w.pay)), h("td", { class: "num" }, fmtEur(w.refund)),
-        h("td", { class: "num strong" }, fmtEur(w.payTotal)), h("td", { class: "num" }, fmtEur(w.total)), h("td", { class: "num" }, fmtEur(w.margin)));
+        h("td", { class: "num strong" }, fmtEur(w.payTotal)), h("td", { class: "num" }, fmtEur(w.total)), h("td", { class: "num" }, marginLink(app, w.margin, id)));
       })),
       h("tfoot", null, h("tr", { class: "total" }, h("th", { scope: "row" }, "Total"),
         h("td", { class: "num" }, fmtNum(t.hoursTotal)), h("td", { class: "num" }, fmtEur(t.pay)), h("td", { class: "num" }, fmtEur(t.refund)),
-        h("td", { class: "num strong" }, fmtEur(t.payTotal)), h("td", { class: "num" }, fmtEur(t.due)), h("td", { class: "num" }, fmtEur(t.margin)))))),
-    h("p", { class: "muted hint" }, "Salaire = heures × tarif payé à l'ouvrier (chantier ou usine, selon le jour). Total à payer = salaire + frais à rembourser. Marge = total à facturer − total à payer. Cliquez sur un ouvrier pour voir le détail jour par jour."));
+        h("td", { class: "num strong" }, fmtEur(t.payTotal)), h("td", { class: "num" }, fmtEur(t.due)), h("td", { class: "num" }, marginLink(app, t.margin, null, "pay-margin-total")))))),
+    h("p", { class: "muted hint" }, "Salaire = heures × tarif payé à l'ouvrier (chantier ou usine, selon le jour). Total à payer = salaire + frais à rembourser. Marge = total à facturer − total à payer. Cliquez sur un ouvrier pour voir le détail jour par jour, sur une marge pour voir d'où elle vient."));
   }
 
   // ---------------------------------------------------------------- un ouvrier
@@ -114,6 +122,6 @@ export function renderPay(app, root) {
 
     // Réservé au responsable, hors impression : ce que cet ouvrier rapporte.
     root.append(h("p", { class: "muted hint no-print", id: "pay-margin-line" },
-      T`Facturé pour cet ouvrier ce mois : ${fmtEur(w.total)}. Marge : ${fmtEur(w.margin)}.`));
+      T`Facturé pour cet ouvrier ce mois : ${fmtEur(w.total)}. Marge : `, marginLink(app, w.margin, id, "pay-margin-one"), "."));
   }
 }

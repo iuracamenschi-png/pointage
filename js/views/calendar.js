@@ -5,6 +5,7 @@ import { h, fmtH, fmtEur, fmtNum, fmtLongDate, parseHours, toast, select, byName
 import { openWorkerSheet } from "./worker.js";
 import { openSiteSheet } from "./site.js";
 import { openNewWorkerDialog, openNewSiteDialog } from "./create.js";
+import { openMarginDialog } from "./margin.js";
 
 // Anciennes lignes gardées sur l'appareil (avant le planning partagé) : lues une dernière fois, puis effacées.
 function takeLegacyPins(key) {
@@ -102,6 +103,15 @@ export function renderCalendar(app, root) {
     tile("refund", "Frais à rembourser"), tile("due", "Total à facturer", true),
     tile("pay", "À payer aux ouvriers"), tile("margin", "Marge"));
   const payAlert = h("p", { class: "alert warn", id: "pay-alert", hidden: true });
+  // Un clic sur la marge explique d'où elle vient.
+  const marginTile = kpi.margin.parentElement;
+  marginTile.classList.add("clickable");
+  marginTile.id = "kpi-margin-tile";
+  marginTile.setAttribute("role", "button");
+  marginTile.tabIndex = 0;
+  marginTile.append(h("span", { class: "kpi-sub" }, "Voir d'où elle vient ›"));
+  marginTile.addEventListener("click", () => openMarginDialog(app));
+  marginTile.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openMarginDialog(app); } });
   const missingAlert = h("p", { class: "alert warn", id: "missing-alert", hidden: true });
 
   const seg = (value, label) => h("button", { type: "button", class: "seg" + (ui.groupBy === value ? " active" : ""), id: "group-" + value,

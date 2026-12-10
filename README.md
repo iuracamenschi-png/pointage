@@ -47,6 +47,9 @@ En dessous de 720 px de large (réglé sur un Samsung Galaxy A55, 412 px ; véri
 - **Salaire** = heures × tarif payé. Si l'ouvrier a un **fixe par mois**, son salaire est le plus élevé des deux :
   le fixe (dû dès un jour travaillé dans le mois), ou ses heures au tarif payé — la différence est alors payée en plus.
   Avec un fixe, un tarif payé vide n'est pas signalé : ces heures ne comptent simplement pas.
+- **D'où vient la marge** : un clic sur la marge (tuile du calendrier, onglet Paie, fiche d'un ouvrier) ouvre son calcul
+  ligne par ligne, puis la marge par ouvrier et par lieu. La marge d'un lieu = main-d'œuvre facturée sur ce lieu − ce qui
+  est payé à l'heure pour ces heures ; les frais fixes facturés et le complément d'un fixe mensuel ne sont rattachés à aucun lieu.
 - **Frais fixes** d'un ouvrier = forfait par jour travaillé × nombre de jours avec des heures
   + forfait mensuel s'il a travaillé au moins un jour dans le mois
   + commission en % (0 à 100). La commission s'ajoute au total à facturer ; elle se calcule, au choix
