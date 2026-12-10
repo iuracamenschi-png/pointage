@@ -94,8 +94,8 @@ export const RU = {
   "Pour commencer, créez un chantier et un ouvrier avec les boutons en haut de page. Les tarifs se règlent dans la fiche de l'ouvrier.":
     "Для начала создайте объект и рабочего кнопками вверху страницы. Ставки задаются в карточке рабочего.",
   "Ou tout préparer dans les paramètres": "Или подготовить всё в настройках",
-  "Tapez les heures dans une case : 8 · 7,5 · 7h30. Entrée ou les flèches pour changer de case. Une case vidée supprime les heures. Cliquez sur le nom d'un ouvrier ou d'un lieu pour régler les tarifs.":
-    "Вводите часы в ячейку: 8 · 7,5 · 7h30. Enter или стрелки — переход между ячейками. Пустая ячейка удаляет часы. Нажмите на имя рабочего или объекта, чтобы задать ставки.",
+  "Tapez les heures dans une case : 8 · 7,5 · 7h30. V = jour non travaillé. Entrée ou les flèches pour changer de case. Une case vidée supprime les heures. Cliquez sur le nom d'un ouvrier ou d'un lieu pour régler les tarifs.":
+    "Вводите часы в ячейку: 8 · 7,5 · 7h30. В = нерабочий день. Enter или стрелки — переход между ячейками. Пустая ячейка удаляет часы. Нажмите на имя рабочего или объекта, чтобы задать ставки.",
   "Chantier créé. Cliquez sur son nom pour régler des tarifs propres à ce chantier.": "Объект создан. Нажмите на его название, чтобы задать свои ставки для этого объекта.",
   // Planning du mois
   "+ Ajouter un chantier": "+ Добавить объект", "Ajouter au planning": "Добавить в план",
@@ -364,8 +364,8 @@ export const RU = {
   "Salaire : aucun, c'est le patron": "Зарплата: нет, это руководитель",
   "Forfait facturé par mois (€)": "Фиксированный счёт в месяц (€)", "D'office depuis": "Автоматически с", "Facturé pour {} (€)": "По счёту за {0} (€)",
   "forfait": "фикс. счёт", "AAAA-MM": "ГГГГ-ММ",
-  "Forfait : facturé chaque mois à la place des heures × tarif, et réparti sur les lieux au prorata des heures. Si les heures au tarif ci-dessus dépassent le forfait, ce sont elles qui sont facturées : laissez vide le tarif des lieux dont les heures ne servent qu'à répartir le forfait. « D'office depuis » : à partir de ce mois, le forfait compte même sans heures encodées, tant que l'ouvrier est actif. Sauf indication contraire : tapez un autre montant pour le mois affiché ; vide = le forfait.":
-    "Фиксированный счёт: выставляется каждый месяц вместо «часы × ставка» и делится по объектам пропорционально часам. Если часы по ставкам выше превышают фиксированный счёт, по счёту идут именно они: оставьте пустой ставку тех объектов, часы которых нужны только для распределения фиксированного счёта. «Автоматически с»: начиная с этого месяца фиксированный счёт считается даже без внесённых часов, пока рабочий активен. Если нужно иначе: введите другую сумму за показанный месяц; пусто = фиксированный счёт.",
+  "Forfait : facturé chaque mois à la place des heures × tarif, et réparti sur les lieux au prorata des heures. Si les heures au tarif ci-dessus dépassent le forfait, ce sont elles qui sont facturées : laissez vide le tarif des lieux dont les heures ne servent qu'à répartir le forfait. « D'office depuis » : à partir de ce mois, le forfait compte même sans heures encodées, tant que l'ouvrier est actif. Sauf indication contraire : tapez un autre montant pour le mois affiché ; vide = le forfait. Jour V : un « V » tapé dans une case du calendrier marque un jour non travaillé et retire cette retenue du forfait du mois.":
+    "Фиксированный счёт: выставляется каждый месяц вместо «часы × ставка» и делится по объектам пропорционально часам. Если часы по ставкам выше превышают фиксированный счёт, по счёту идут именно они: оставьте пустой ставку тех объектов, часы которых нужны только для распределения фиксированного счёта. «Автоматически с»: начиная с этого месяца фиксированный счёт считается даже без внесённых часов, пока рабочий активен. Если нужно иначе: введите другую сумму за показанный месяц; пусто = фиксированный счёт. День «В»: буква «В» в ячейке календаря отмечает нерабочий день и уменьшает фиксированный счёт за месяц на эту сумму.",
   "Mois non valide : écrivez l'année et le mois, par exemple 2026-11.": "Неверный месяц: укажите год и месяц, например 2026-11.",
   "dont {} de forfait sans heures": "из них {0} — фикс. счёт без часов", "forfait facturé {} par mois": "фикс. счёт {0} в месяц",
   "Part du forfait du mois": "Доля фикс. счёта за месяц",
@@ -391,4 +391,14 @@ export const RU = {
   "Frais fixes d'ouvriers sans heures ce mois (non répartis par lieu)": "Фиксированные выплаты рабочих без часов в этом месяце (не делятся по объектам)",
   "Marge d'un lieu = ce qui est facturé sur ce lieu (main-d'œuvre + part des frais fixes) − ce qui est payé à l'heure pour ces mêmes heures. Les frais fixes d'un ouvrier sont répartis sur ses lieux au prorata de ses heures.":
     "Маржа объекта = сумма по счёту на этом объекте (оплата труда + доля фиксированных выплат) − почасовая оплата за те же часы. Фиксированные выплаты рабочего делятся по его объектам пропорционально его часам.",
+  // ------------------------------------------------------------ jours « V » (jour non travaillé)
+  "V": "В", "Jour V : non travaillé": "День «В»: нерабочий", "Retenue par jour V (€)": "Вычет за день «В» (€)",
+  "Heures non valides. Exemples : 8 · 7,5 · 7h30 (24 h maximum). V = jour non travaillé.": "Неверные часы. Примеры: 8 · 7,5 · 7h30 (не более 24 ч). В = нерабочий день.",
+  "{} a déjà des heures le {} sur un autre lieu : un jour V est un jour sans heures.": "У {0} уже есть часы {1} на другом объекте: день «В» — это день без часов.",
+  "Le {} est un jour V pour {} : retirez d'abord le V.": "{0} — день «В» для {1}: сначала уберите «В».",
+  "ce jour est un jour V pour cet ouvrier ; retirez d'abord le V dans le calendrier": "этот день отмечен «В» для этого рабочего; сначала уберите «В» в календаре",
+  "{} jour{} V : − {}": "{0} {0|день|дня|дней} «В»: − {2}",
+  " {} jour{} V ({}) : {} retirés du forfait de {}.": " {0} {0|день|дня|дней} «В» ({2}): из фиксированного счёта {4} вычтено {3}.",
+  "Jours V : {} × {} retirés du forfait": "Дни «В»: {0} × {1} вычтено из фиксированного счёта",
+  "Jour V (non travaillé) : {}. Il se tape et se retire dans le calendrier.": "День «В» (нерабочий): {0}. Ставится и убирается в календаре.",
 };

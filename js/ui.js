@@ -49,6 +49,8 @@ export function fmtLongDate(dateStr) {
 }
 
 /** « 7,5 », « 7.5 », « 7h30 », « 7:30 » → 7.5. Vide → 0. Saisie invalide → null. */
+/** « V » tapé dans une case : jour non travaillé. Accepte la lettre latine et la lettre cyrillique « В » (clavier russe). */
+export const isAbsenceMark = (text) => /^\s*[vV\u0432\u0412]\s*$/.test(String(text ?? ""));
 export function parseHours(text) {
   const s = String(text ?? "").trim().toLowerCase();
   if (!s) return 0;

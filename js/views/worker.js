@@ -47,6 +47,7 @@ export function openWorkerSheet(app, workerId, opts = {}) {
   const monthOf = (d) => (d ? String(d).slice(0, 7) : "");
   const bfIn = h("input", { type: "text", inputmode: "decimal", class: "money", id: "ws-bf", value: fmtField(worker.billFixedMonth || ""), placeholder: "0" });
   const bffIn = h("input", { type: "month", id: "ws-bff", value: monthOf(worker.billFixedFrom), placeholder: "AAAA-MM" });
+  const boIn = h("input", { type: "text", inputmode: "decimal", class: "money", id: "ws-bo", value: fmtField(worker.billFixedOff || ""), placeholder: "0" });
   const npIn = h("input", { type: "checkbox", id: "ws-np", checked: !!worker.noPay });
   const monthBill = () => { const b = app.billMonths.find((x) => x.workerId === workerId && x.month === app.monthRange()[0]); return b ? fmtField(b.amount) : ""; };
   const bmIn = h("input", { type: "text", inputmode: "decimal", class: "money", id: "ws-bm", value: monthBill(), placeholder: "forfait" });
@@ -62,6 +63,7 @@ export function openWorkerSheet(app, workerId, opts = {}) {
   const resetIdentity = () => {
     pfIn.value = fmtField(worker.payFixedMonth || "");
     bfIn.value = fmtField(worker.billFixedMonth || ""); bffIn.value = monthOf(worker.billFixedFrom); npIn.checked = !!worker.noPay;
+    boIn.value = fmtField(worker.billFixedOff || "");
     bmField.hidden = !(worker.billFixedMonth > 0);
     nameIn.value = worker.name || ""; roleIn.value = worker.role || ""; activeIn.checked = worker.active !== false;
     fdIn.value = fmtField(worker.fixedDay || ""); fmIn.value = fmtField(worker.fixedMonth || "");
@@ -73,7 +75,8 @@ export function openWorkerSheet(app, workerId, opts = {}) {
     const d = readMoney(fdIn, { allowEmpty: false }), m = readMoney(fmIn, { allowEmpty: false });
     const pf = readMoney(pfIn, { allowEmpty: false });
     const bf = readMoney(bfIn, { allowEmpty: false });
-    if (d === undefined || m === undefined || pf === undefined || bf === undefined) { resetIdentity(); return; }
+    const bo = readMoney(boIn, { allowEmpty: false });
+    if (d === undefined || m === undefined || pf === undefined || bf === undefined || bo === undefined) { resetIdentity(); return; }
     let from = bffIn.value.trim();
     if (from && !/^\d{4}-(0[1-9]|1[0-2])$/.test(from)) { toast("Mois non valide : écrivez l'année et le mois, par exemple 2026-11.", "error"); resetIdentity(); return; }
     // Forfait posé pour la première fois : dû d'office à partir du mois affiché, sauf autre choix.
@@ -82,7 +85,7 @@ export function openWorkerSheet(app, workerId, opts = {}) {
     if (Number.isNaN(pct) || pct < 0 || pct > 100) { toast("Commission non valide : un pourcentage entre 0 et 100, par exemple 5 ou 7,5.", "error"); resetIdentity(); return; }
     const next = { ...worker, name: nameIn.value.trim(), role: roleIn.value.trim() || null, fixedDay: d, fixedMonth: m,
       commissionPct: pct, commissionBase: baseOf(cbIn.value), payFixedMonth: pf,
-      billFixedMonth: bf, billFixedFrom: from ? from + "-01" : null, noPay: npIn.checked, active: activeIn.checked };
+      billFixedMonth: bf, billFixedFrom: from ? from + "-01" : null, billFixedOff: bo, noPay: npIn.checked, active: activeIn.checked };
     try {
       await app.saveRef("workers", next);
       Object.assign(worker, next);
@@ -92,7 +95,7 @@ export function openWorkerSheet(app, workerId, opts = {}) {
       refresh();
     } catch (err) { toast("Non enregistré : " + err.message, "error"); resetIdentity(); }
   });
-  for (const el of [nameIn, roleIn, activeIn, fdIn, fmIn, cpIn, cbIn, pfIn, bfIn, bffIn, npIn]) el.addEventListener("change", saveIdentity);
+  for (const el of [nameIn, roleIn, activeIn, fdIn, fmIn, cpIn, cbIn, pfIn, bfIn, bffIn, boIn, npIn]) el.addEventListener("change", saveIdentity);
 
   // ---------------------------------------------------------------- ce que je paie à l'ouvrier, par type de lieu
   const payOf = (typeId) => app.ctx.payRates.get(workerId + "|" + typeId) || { workerId, typeId, weekday: null, saturday: null, sunday: null, holiday: null };
@@ -179,6 +182,7 @@ export function openWorkerSheet(app, workerId, opts = {}) {
       h("span", { id: "ws-pay" }, T` · à payer à l'ouvrier ${fmtEur(s.payTotal)} · `,
         h("button", { type: "button", class: "link" + (s.margin < 0 ? " neg" : ""), id: "ws-margin", title: "Voir d'où vient la marge", onclick: () => openMarginDialog(app, workerId) }, T`marge ${fmtEur(s.margin)}`)),
       s.billMode !== "hourly" ? h("span", { class: "chip", id: "ws-bill-mode" }, s.billMode === "over" ? "Forfait dépassé par les heures au tarif" : s.billMode === "forced" ? "Montant du mois indiqué" : "Au forfait") : null,
+      s.billCut ? h("span", { class: "chip", id: "ws-v-chip" }, T`${s.absentDays} jour${s.absentDays > 1 ? "s" : ""} V : − ${fmtEur(s.billCut)}`) : null,
       s.noPay ? h("span", { class: "chip", id: "ws-nopay-chip" }, "Patron, sans salaire") : null,
       s.payMissing ? h("span", { class: "chip warn", id: "ws-pay-missing" }, T`${s.payMissing} ligne${s.payMissing > 1 ? "s" : ""} sans tarif payé`) : null,
       s.missing ? h("span", { class: "chip warn" }, T`${s.missing} ligne${s.missing > 1 ? "s" : ""} sans tarif`) : null,
@@ -196,8 +200,9 @@ export function openWorkerSheet(app, workerId, opts = {}) {
       h("div", { class: "form-row", id: "ws-forfait" },
         h("div", { class: "field narrow" }, h("label", { for: "ws-bf" }, "Forfait facturé par mois (€)"), bfIn),
         h("div", { class: "field" }, h("label", { for: "ws-bff" }, "D'office depuis"), bffIn),
+        h("div", { class: "field narrow" }, h("label", { for: "ws-bo" }, "Retenue par jour V (€)"), boIn),
         bmField,
-        h("span", { class: "muted hint" }, "Forfait : facturé chaque mois à la place des heures × tarif, et réparti sur les lieux au prorata des heures. Si les heures au tarif ci-dessus dépassent le forfait, ce sont elles qui sont facturées : laissez vide le tarif des lieux dont les heures ne servent qu'à répartir le forfait. « D'office depuis » : à partir de ce mois, le forfait compte même sans heures encodées, tant que l'ouvrier est actif. Sauf indication contraire : tapez un autre montant pour le mois affiché ; vide = le forfait."))),
+        h("span", { class: "muted hint" }, "Forfait : facturé chaque mois à la place des heures × tarif, et réparti sur les lieux au prorata des heures. Si les heures au tarif ci-dessus dépassent le forfait, ce sont elles qui sont facturées : laissez vide le tarif des lieux dont les heures ne servent qu'à répartir le forfait. « D'office depuis » : à partir de ce mois, le forfait compte même sans heures encodées, tant que l'ouvrier est actif. Sauf indication contraire : tapez un autre montant pour le mois affiché ; vide = le forfait. Jour V : un « V » tapé dans une case du calendrier marque un jour non travaillé et retire cette retenue du forfait du mois."))),
     h("section", { class: "sheet-section", id: "ws-pay-section" },
       h("h3", null, "Ce que je paie à l'ouvrier (€/h)"),
       h("div", { class: "form-row" }, h("label", { class: "check", for: "ws-np" }, npIn, h("span", null, "Patron : pas de salaire à payer")),

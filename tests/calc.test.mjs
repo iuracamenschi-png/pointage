@@ -349,6 +349,48 @@ assert.equal(forcedZero.totals.labour, 320);
 const ignored = summarize(ctxF, dec, [], [], { month: "2026-12", billMonths: [{ workerId: "O", month: "2026-12-01", amount: 999 }] });
 assert.equal(ignored.workers.get("O").labour, 320, "montant du mois ignoré pour un ouvrier sans forfait");
 assert.equal(ignored.workers.get("O").billMode, "hourly");
+// 5) jours « V » (jour non travaillé) : chacun retire 142 € du forfait du mois
+const ctxV = makeContext({ ...refF, workers: [{ ...refF.workers[0], billFixedOff: 142 }, refF.workers[1]] });
+const twoV = [{ workerId: "P", date: "2026-11-10", siteId: "S-a" }, { workerId: "P", date: "2026-11-12", siteId: "S-b" }, { workerId: "P", date: "2026-11-12", siteId: "S-a" }];
+const v1 = summarize(ctxV, nov, [], [], { month: "2026-11", absences: twoV }).workers.get("P");
+assert.equal(v1.absentDays, 2, "un jour ne compte qu'une fois");
+assert.deepEqual(v1.absentDates, ["2026-11-10", "2026-11-12"]);
+assert.equal(v1.billFixedGross, 3700);
+assert.equal(v1.billOff, 142);
+assert.equal(v1.billCut, 284);
+assert.equal(v1.billFixed, 3416);
+assert.equal(v1.labour, 3416, "3700 − 2 × 142");
+assert.equal(v1.billMode, "fixed");
+assert.equal(v1.lines.reduce((a, l) => Math.round((a + l.amount) * 100) / 100, 0), 3416, "le forfait réduit est réparti en entier");
+assert.equal(v1.margin, 3416);
+// d'office sans heures, avec un jour V
+const v2 = summarize(ctxV, dec, [], [], { month: "2026-12", absences: [{ workerId: "P", date: "2026-12-03", siteId: null }] }).workers.get("P");
+assert.equal(v2.labour, 3558);
+assert.equal(v2.labourUnallocated, 3558);
+// la retenue ne fait pas passer le forfait sous 0
+const many = Array.from({ length: 30 }, (_, i) => ({ workerId: "P", date: "2026-11-" + String(i + 1).padStart(2, "0"), siteId: "S-a" }));
+const v3 = summarize(ctxV, [], [], [], { month: "2026-11", absences: many }).workers.get("P");
+assert.equal(v3.billCut, 3700, "30 × 142 = 4260, plafonné au forfait");
+assert.equal(v3.labour, 0);
+// un montant indiqué pour le mois n'est pas réduit
+const v4 = summarize(ctxV, nov, [], [], { month: "2026-11", absences: twoV, billMonths: [{ workerId: "P", month: "2026-11-01", amount: 4200 }] }).workers.get("P");
+assert.equal(v4.labour, 4200);
+assert.equal(v4.billCut, 0);
+assert.equal(v4.absentDays, 2);
+// les heures d'usine sont comparées au forfait réduit : 120 h × 30 = 3600 € > 3700 − 142 = 3558 € → ce sont elles qui sont facturées
+const usine120 = Array.from({ length: 12 }, (_, i) => eF("2026-11-" + String(i + 13).padStart(2, "0"), "P", "S-u", 10));
+const v5 = summarize(ctxV, usine120, [], [], { month: "2026-11", absences: [twoV[0]] }).workers.get("P");
+assert.equal(v5.billMode, "over");
+assert.equal(v5.labour, 3600);
+assert.equal(v5.billFixed, 3558);
+assert.equal(v5.billExtra, 42);
+assert.equal(summarize(ctxV, usine120, [], [], { month: "2026-11" }).workers.get("P").labour, 3700, "sans jour V : le forfait l'emporte");
+// sans retenue réglée, ou pour un ouvrier payé à l'heure : un V ne change aucun montant
+assert.equal(summarize(ctxF, nov, [], [], { month: "2026-11", absences: twoV }).workers.get("P").labour, 3700);
+const vO = summarize(ctxV, nov, [], [], { month: "2026-11", absences: [{ workerId: "O", date: "2026-11-03", siteId: "S-a" }] }).workers.get("O");
+assert.equal(vO.labour, 320);
+assert.equal(vO.absentDays, 1);
+assert.ok(!summarize(ctxV, [], [], [], { month: "2026-10", absences: [{ workerId: "O", date: "2026-10-03", siteId: "S-a" }] }).workers.has("O"), "un V seul ne fait pas apparaître un ouvrier dans le mois");
 // un ouvrier ordinaire n'est pas touché : mêmes résultats qu'avant, avec ou sans mois
 assert.equal(summarize(ctx, entries, expenses, [], { month: "2026-12" }).totals.due, r.totals.due);
 assert.equal(r.workers.get("W-1").billMode, "hourly");

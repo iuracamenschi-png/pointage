@@ -75,6 +75,8 @@ export function renderDay(app, root) {
     h("div", { class: "kpi" }, h("span", { class: "kpi-label" }, "Heures du jour"), h("span", { class: "kpi-value", id: "day-hours" }, fmtNum(totalH) + " h")),
     h("div", { class: "kpi" }, h("span", { class: "kpi-label" }, "Ouvriers présents"), h("span", { class: "kpi-value" }, String(new Set(lines.map((e) => e.workerId)).size))),
     h("div", { class: "kpi strong" }, h("span", { class: "kpi-label" }, "Main-d'œuvre du jour"), h("span", { class: "kpi-value", id: "day-amount" }, fmtEur(totalA)))));
+  const absentToday = app.absences.filter((a) => a.date === date).map((a) => app.workerName(a.workerId)).sort((a, b) => a.localeCompare(b, "fr"));
+  if (absentToday.length) root.append(h("p", { class: "alert info", id: "day-absent" }, T`Jour V (non travaillé) : ${absentToday.join(", ")}. Il se tape et se retire dans le calendrier.`));
   if (missing) root.append(h("p", { class: "alert warn" }, T`${missing} ligne${missing > 1 ? "s" : ""} sans tarif pour ce type de jour : montant compté à 0 €.`));
 
   if (lines.length) {

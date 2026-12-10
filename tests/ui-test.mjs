@@ -630,8 +630,69 @@ await page.click("#tab-calendrier"); await page.waitForSelector("#cal, .empty");
 const f9nov = await page.evaluate((id) => ({ month: window.pointage.monthKey(), has: window.pointage.summary.workers.has(id) }), f9boss);
 check("mois d'avant le départ : rien d'office", f9nov.month === "2026-11" && f9nov.has === false, JSON.stringify(f9nov));
 await page.click("#month-next"); await page.waitForSelector("#cal"); await sleep(200);
+// jours « V » : un V tapé dans une case marque un jour non travaillé et retire 142 € du forfait du mois
+await page.click("#tab-parametres"); await page.click("#set-ouvriers"); await sleep(100);
+await page.click(`#workers-table tr[data-id="${f9boss}"]`); await page.waitForSelector("#worker-sheet");
+await page.click("#ws-bo"); await page.keyboard.type("142"); await page.keyboard.press("Tab"); await settle();
+check("retenue par jour V enregistrée dans la fiche", (await page.evaluate((id) => window.pointage.ref.workers.find((w) => w.id === id).billFixedOff, f9boss)) === 142);
+await page.click("#ws-close"); await sleep(150);
+await page.click("#tab-calendrier"); await page.waitForSelector("#cal"); await page.click("#group-site"); await page.waitForSelector("#cal");
+const vCell = (site, d) => `[id="c-${site}-${f9boss}-${d}"]`;
+const typeIn = async (sel, txt) => { await page.click(sel, { clickCount: 3 }); await page.keyboard.press("Backspace"); if (txt) await page.keyboard.type(txt); await page.keyboard.press("Tab"); await settle(); await sleep(80); };
+const vState = () => page.evaluate((id) => { const a = window.pointage, w = a.summary.workers.get(id);
+  return { marks: a.absences.filter((x) => x.workerId === id).map((x) => x.date + "@" + x.siteId).sort(), cut: w.billCut, labour: w.labour, days: w.absentDays, entries: a.entries.filter((e) => e.workerId === id).map((e) => e.date + ":" + e.hours).sort() }; }, f9boss);
+check("case d'un ouvrier avec retenue : clavier avec lettres (pour taper V sur téléphone)", (await page.$eval(vCell(ids9.alpha, 3), (el) => el.getAttribute("inputmode"))) === "text");
+await typeIn(vCell(ids9.alpha, 3), "v");
+let vs = await vState();
+check("V tapé dans une case : jour marqué, 142 € retirés du forfait", vs.marks.join() === `2026-12-03@${ids9.alpha}` && vs.cut === 142 && vs.labour === 3558 && vs.days === 1, JSON.stringify(vs));
+const vShown = await page.$eval(vCell(ids9.alpha, 3), (el) => ({ value: el.value, absent: el.classList.contains("absent"), title: el.title.replace(/[  ]/g, " ") }));
+check("la case affiche V, avec la retenue en infobulle", vShown.value === "V" && vShown.absent && vShown.title.includes("Jour V") && vShown.title.includes(eur(142)), JSON.stringify(vShown));
+check("calendrier : la main-d'œuvre baisse de 142 €", (await text("#kpi-labour")) === eur(f9d1.labour - 142), await text("#kpi-labour"));
+await typeIn(vCell(ids9.usine, 4), "в");   // lettre cyrillique, clavier russe
+vs = await vState();
+check("V en lettre cyrillique accepté : deuxième jour, 284 € retirés", vs.marks.length === 2 && vs.marks[1] === `2026-12-04@${ids9.usine}` && vs.cut === 284 && vs.labour === 3416, JSON.stringify(vs));
+await typeIn(vCell(ids9.usine, 1), "V");   // le 1er, il a 8 h sur le chantier
+vs = await vState();
+check("V refusé un jour où il a des heures sur un autre lieu", vs.marks.length === 2 && (await page.$eval(vCell(ids9.usine, 1), (el) => el.value)) === "", JSON.stringify(vs));
+await typeIn(vCell(ids9.usine, 3), "5");   // le 3 est un jour V, sur la ligne du chantier
+vs = await vState();
+check("heures refusées un jour V", vs.entries.length === 2 && vs.marks.length === 2 && (await page.$eval(vCell(ids9.usine, 3), (el) => el.value)) === "", JSON.stringify(vs));
+check("heures refusées un jour V, aussi hors du calendrier", await page.evaluate(async (o) => { try { await window.pointage.setHours("2026-12-03", o.boss, o.usine, 4); return false; } catch (e) { return /jour V/.test(e.message); } }, { boss: f9boss, ...ids9 }));
+await typeIn(vCell(ids9.alpha, 3), "6");   // des heures à la place du V, dans la même case
+vs = await vState();
+check("heures tapées sur un V : le V est retiré, les heures comptent", vs.marks.length === 1 && vs.cut === 142 && vs.entries.includes("2026-12-03:6") && (await page.$eval(vCell(ids9.alpha, 3), (el) => el.value)) === "6", JSON.stringify(vs));
+await typeIn(vCell(ids9.alpha, 3), "V");   // et l'inverse : le V remplace les heures de la case
+vs = await vState();
+check("V tapé sur des heures : les heures de la case sont retirées", vs.marks.length === 2 && vs.cut === 284 && vs.entries.length === 2 && !vs.entries.some((e) => e.startsWith("2026-12-03")), JSON.stringify(vs));
+await typeIn(vCell(ids9.usine, 4), "");
+vs = await vState();
+check("case V vidée : le jour V est retiré", vs.marks.length === 1 && vs.cut === 142 && vs.labour === 3558, JSON.stringify(vs));
+await typeIn(vCell(ids9.usine, 4), "V");
+await shot("30-calendrier-jours-v"); await noLeak("calendrier avec jours V");
+await page.reload({ waitUntil: "networkidle2" }); await page.waitForSelector("#cal");
+await page.evaluate(async () => { const a = window.pointage; a.today = "2026-12-07"; a.day = "2026-12-07"; await a.setMonth(2026, 12); }); await page.waitForSelector("#cal");
+vs = await vState();
+check("jours V conservés après rechargement, affichés dans leur case", vs.marks.length === 2 && vs.cut === 284 && (await page.$eval(vCell(ids9.alpha, 3), (el) => el.value)) === "V" && (await page.$eval(vCell(ids9.usine, 4), (el) => el.value)) === "V", JSON.stringify(vs));
+await page.click("#tab-releves"); await page.waitForSelector("#st-ouvriers"); await page.click("#st-ouvriers"); await page.waitForSelector("#st-workers, #statement");
+if (await page.$("#st-back")) { await page.click("#st-back"); await page.waitForSelector("#st-workers"); }
+await page.click(`#st-workers tr[data-id="${f9boss}"]`); await page.waitForSelector("#statement");
+check("relevé : jours V datés et retenue expliquée", ((t) => t.includes("2 jours V (03/12, 04/12)") && t.includes(eur(284)) && t.includes(eur(3700)))(await text("#st-v")) && (await text("#st-forfait")).includes("Forfait facturé : " + eur(3416))
+  && (await text("#st-worker-total")) === eur(3416), await text("#st-forfait"));
+await shot("31-releve-jours-v"); await noLeak("relevé avec jours V");
+await page.click("#st-sheet"); await page.waitForSelector("#worker-sheet");
+check("fiche : jours V rappelés", (await text("#ws-v-chip")) === "2 jours V : − " + eur(284) && (await text("#ws-total")) === "total à facturer " + eur(3416), await text("#ws-month"));
+await page.click("#ws-margin"); await page.waitForSelector("#margin-dialog");
+check("marge : la retenue des jours V sur sa ligne", ((t) => t.includes("+ " + eur(3700)) && t.includes("Jours V : 2 × " + eur(142)) && t.includes("− " + eur(284)))(await text("#margin-calc")) && (await text("#margin-total")) === eur(3416), await text("#margin-calc"));
+await noLeak("marge avec jours V"); await page.click("#margin-close"); await sleep(100);
+await page.click("#ws-close"); await sleep(150);
+await page.evaluate(() => window.pointage.setDay("2026-12-03")); await page.click("#tab-jour"); await sleep(150);
+check("vue jour : le jour V est rappelé", (await page.$("#day-absent")) !== null && (await text("#day-absent")).includes("Patron exemple"), await page.$("#day-absent") ? await text("#day-absent") : "absent");
+await noLeak("jour avec V");
+await page.evaluate(() => window.pointage.setDay("2026-12-07"));
+await page.click("#tab-calendrier"); await page.waitForSelector("#cal");
 // russe : les nouveaux textes sont traduits
 await page.click("#lang-toggle"); await page.waitForSelector("#cal"); await ru("calendrier avec forfait");
+check("russe : la case affiche la lettre « В »", (await page.$eval(vCell(ids9.alpha, 3), (el) => el.value)) === "В");
 await page.click("#tab-releves"); await page.waitForSelector("#st-workers, #statement");
 if (await page.$("#st-back")) { await page.click("#st-back"); await page.waitForSelector("#st-workers"); }
 await page.click(`#st-workers tr[data-id="${f9boss}"]`); await page.waitForSelector("#statement"); await ru("relevé au forfait");
@@ -643,7 +704,8 @@ await ru("paie avec patron");
 await page.click(`#pay-table tr[data-id="${f9boss}"]`); await page.waitForSelector("#pay-statement"); await ru("paie du patron");
 await page.click("#pay-margin-one"); await page.waitForSelector("#margin-dialog"); await ru("marge du patron"); await page.click("#margin-close"); await sleep(100);
 await page.click("#pay-back"); await sleep(100);
-await page.click("#tab-jour"); await sleep(150); await ru("jour");
+await page.evaluate(() => window.pointage.setDay("2026-12-03")); await page.click("#tab-jour"); await sleep(150); await ru("jour avec V");
+await page.evaluate(() => window.pointage.setDay("2026-12-07"));
 await page.click("#tab-parametres"); await page.click("#set-ouvriers"); await sleep(100); await ru("ouvriers avec forfait");
 await page.click("#lang-toggle"); await sleep(100);
 // retour à l'état d'avant : heures, tarif et patron d'essai retirés
@@ -669,7 +731,7 @@ const FAKE = `window.supabase = { createClient(url, key) {
   window.__created = { url, key };
   let session = sessionStorage.getItem("fake-session");
   const db = JSON.parse(sessionStorage.getItem("fake-db") || "null") || { place_types: [{ id: "t-ch", name: "Chantier" }, { id: "t-us", name: "Usine" }],
-    sites: [], workers: [], rates: [], site_rates: [], pay_rates: [], holidays: [{ day: "2026-12-25", label: "Noël" }], entries: [], expenses: [], commission_bases: [], bill_fixed_months: [] };
+    sites: [], workers: [], rates: [], site_rates: [], pay_rates: [], holidays: [{ day: "2026-12-25", label: "Noël" }], entries: [], expenses: [], commission_bases: [], bill_fixed_months: [], absences: [] };
   const persist = () => sessionStorage.setItem("fake-db", JSON.stringify(db));
   const from = (table) => {
     const st = { op: "select", filters: [], orders: [], range: null };
@@ -845,6 +907,16 @@ check("en ligne : montant du mois enregistré dans ses colonnes", bmDb.worker_id
   && (await t2("#ws-total")) === "total à facturer " + eur(4300), JSON.stringify(bmDb));
 await p2.$eval("#ws-bm", (el) => { el.value = ""; el.dispatchEvent(new Event("change", { bubbles: true })); }); await settle2();
 check("en ligne : montant du mois retiré de la base", (await p2.evaluate(() => JSON.parse(sessionStorage.getItem("fake-db")).bill_fixed_months.length)) === 0);
+// retenue par jour V : dans sa colonne ; un V du calendrier part dans la table des jours V
+await p2.click("#ws-bo"); await p2.keyboard.type("142"); await p2.keyboard.press("Tab"); await settle2();
+check("en ligne : retenue par jour V enregistrée dans sa colonne", (await p2.evaluate(() => JSON.parse(sessionStorage.getItem("fake-db")).workers[0].bill_fixed_off)) === 142);
+await p2.evaluate(async (o) => { await window.pointage.setAbsence("2026-12-18", o.w, o.s, true); }, o); await settle2();
+const absDb = (await p2.evaluate(() => JSON.parse(sessionStorage.getItem("fake-db")).absences))[0] || {};
+check("en ligne : jour V enregistré dans ses colonnes, retenue appliquée", absDb.worker_id === o.w && absDb.day === "2026-12-18" && absDb.site_id === o.s && !("workerId" in absDb) && !("date" in absDb)
+  && (await p2.evaluate((id) => window.pointage.summary.workers.get(id).labour, o.w)) === 3558, JSON.stringify(absDb));
+await p2.evaluate(async (o) => { await window.pointage.setAbsence("2026-12-18", o.w, o.s, false); }, o); await settle2();
+check("en ligne : jour V retiré de la base", (await p2.evaluate(() => JSON.parse(sessionStorage.getItem("fake-db")).absences.length)) === 0);
+await p2.$eval("#ws-bo", (el) => { el.value = ""; el.dispatchEvent(new Event("change", { bubbles: true })); }); await settle2();
 await p2.click("#ws-np"); await settle2();
 await p2.$eval("#ws-bf", (el) => { el.value = ""; el.dispatchEvent(new Event("change", { bubbles: true })); }); await settle2();
 check("en ligne : forfait retiré, retour aux heures × tarif", (await p2.evaluate(() => JSON.parse(sessionStorage.getItem("fake-db")).workers[0].bill_fixed_month)) === 0 && (await t2("#ws-total")) === "total à facturer " + eur(500), await t2("#ws-total"));

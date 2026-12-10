@@ -62,6 +62,7 @@ export function renderStatements(app, root) {
       h("button", { type: "button", class: "btn", id: "st-export-one", onclick: () => exportText(`releve-${app.workerName(id).replace(/[^\p{L}\p{N}]+/gu, "-")}-${app.monthKey()}.csv`, toCsv([
         ["Date", "Jour", "Lieu", "Type de lieu", "Heures", "Tarif", "Montant"],
         ...lines.map((l) => [fmtDate(l.date), DAY_LABELS[l.type], app.siteName(l.siteId), siteType(l.siteId), l.hours, l.source === "fixed" ? "forfait" : l.rate, l.amount]),
+        ...(w.billCut ? [[`Jours V : ${w.absentDays} × ${fmtNum(w.billOff)} retirés du forfait`, "", "", "", "", "", -w.billCut]] : []),
         [], ["Main-d'œuvre", "", "", "", w.hoursTotal, "", w.labour], ["Frais fixes", "", "", "", "", "", w.fixed],
         ...(w.commission ? [[`dont commission ${fmtNum(w.commissionPct)} %`, "", "", "", "", "", w.commission]] : []),
         ...w.refunds.map((x) => ["Remboursement " + fmtDate(x.date), "", x.siteId ? app.siteName(x.siteId) : "", x.category || "", "", "", Number(x.amount)]),
@@ -78,7 +79,8 @@ export function renderStatements(app, root) {
         h("div", { class: "kpi strong" }, h("span", { class: "kpi-label" }, "Total à facturer"), h("span", { class: "kpi-value", id: "st-worker-total" }, fmtEur(w.total)))),
       w.missing ? h("p", { class: "alert warn" }, T`${w.missing} ligne${w.missing > 1 ? "s" : ""} sans tarif : montant compté à 0 €.`) : null,
       w.billMode === "fixed" ? h("p", { class: "alert info", id: "st-forfait" }, T`Forfait facturé : ${fmtEur(w.billFixed)} pour le mois, à la place des heures × tarif. Il est réparti sur les lieux au prorata des heures.`,
-        w.labourHourly > 0 ? T` Heures au tarif facturé : ${fmtEur(w.labourHourly)}, en dessous du forfait.` : null) : null,
+        w.labourHourly > 0 ? T` Heures au tarif facturé : ${fmtEur(w.labourHourly)}, en dessous du forfait.` : null,
+        w.billCut ? h("span", { id: "st-v" }, T` ${w.absentDays} jour${w.absentDays > 1 ? "s" : ""} V (${w.absentDates.map((d) => d.slice(8) + "/" + d.slice(5, 7)).join(", ")}) : ${fmtEur(w.billCut)} retirés du forfait de ${fmtEur(w.billFixedGross)}.`) : null) : null,
       w.billMode === "over" ? h("p", { class: "alert info", id: "st-forfait" }, T`Heures au tarif facturé : ${fmtEur(w.labourHourly)}, au-dessus du forfait de ${fmtEur(w.billFixed)}. Ce sont elles qui sont facturées ce mois-ci.`) : null,
       w.billMode === "forced" ? h("p", { class: "alert info", id: "st-forfait" }, T`Montant indiqué pour ce mois : ${fmtEur(w.billFixed)}, à la place du forfait. Il est réparti sur les lieux au prorata des heures.`) : null,
 

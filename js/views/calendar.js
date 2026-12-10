@@ -1,7 +1,7 @@
 // Calendrier du mois : une ligne par lieu et par ouvrier, une colonne par jour.
 import { T, tr, weekdayLetter, locale } from "../i18n.js";
 import { DAY_LABELS, WEEKDAY_LETTERS, daysInMonth, ymd, dayType, weekdayOf } from "../calc.js";
-import { h, fmtH, fmtEur, fmtNum, fmtLongDate, parseHours, toast, select, byName, isPhone } from "../ui.js";
+import { h, fmtH, fmtEur, fmtNum, fmtLongDate, parseHours, isAbsenceMark, toast, select, byName, isPhone } from "../ui.js";
 import { openWorkerSheet } from "./worker.js";
 import { openSiteSheet } from "./site.js";
 import { openNewWorkerDialog, openNewSiteDialog } from "./create.js";
@@ -81,6 +81,8 @@ export function renderCalendar(app, root) {
     if ((p.siteId && !app.ctx.sites.has(p.siteId)) || (p.workerId && !app.ctx.workers.has(p.workerId))) continue;   // lieu ou ouvrier supprimé
     touch(p[gKey], p[cKey]);
   }
+  // Une ligne qui ne porte qu'un jour « V » reste affichée.
+  for (const a of app.absences) if (a.siteId && app.ctx.sites.has(a.siteId) && app.ctx.workers.has(a.workerId)) touch(a[gKey], a[cKey]);
   const groupIds = [...groups.keys()].sort((a, b) => gName(a).localeCompare(gName(b), "fr", { numeric: true }));
 
   const activeSites = app.ref.sites.filter((s) => s.active !== false).sort(byName);
@@ -161,8 +163,10 @@ export function renderCalendar(app, root) {
       const r = grid.length;
       const rc = { h: null, a: null, s: null };
       cells.row.set(rowKey, rc);
+      const rowWorker = app.ctx.workers.get(ids(g, c).workerId) || {};
+      const letters = Number(rowWorker.billFixedMonth) > 0 && Number(rowWorker.billFixedOff) > 0;
       const rowInputs = days.map((x) => {
-        const input = h("input", { type: "text", inputmode: "decimal", autocomplete: "off", class: "cell",
+        const input = h("input", { type: "text", inputmode: letters ? "text" : "decimal", autocomplete: "off", autocapitalize: "characters", class: "cell",
           id: `c-${g}-${c}-${x.d}`, "aria-label": `${cName(c)}, ${gName(g)}, ${x.d} ${app.monthLabel()}`,
           dataset: { g, c, date: x.date, r: String(r), i: String(x.d - 1) } });
         inputs.set(rowKey + "|" + x.date, input);
@@ -268,7 +272,7 @@ export function renderCalendar(app, root) {
     below);
   } else {
     root.append(weekNav, scroller, below,
-      h("p", { class: "muted hint" }, "Tapez les heures dans une case : 8 · 7,5 · 7h30. Entrée ou les flèches pour changer de case. Une case vidée supprime les heures. Cliquez sur le nom d'un ouvrier ou d'un lieu pour régler les tarifs."));
+      h("p", { class: "muted hint" }, "Tapez les heures dans une case : 8 · 7,5 · 7h30. V = jour non travaillé. Entrée ou les flèches pour changer de case. Une case vidée supprime les heures. Cliquez sur le nom d'un ouvrier ou d'un lieu pour régler les tarifs."));
   }
 
   // ---------------------------------------------------------------- saisie
@@ -297,11 +301,47 @@ export function renderCalendar(app, root) {
     const { siteId, workerId } = ids(g, c);
     const current = app.entries.find((e) => e.date === date && e.workerId === workerId && e.siteId === siteId);
     const prev = current ? Number(current.hours) : 0;
-    const parsed = parseHours(input.value);
+    // Jour « V » (non travaillé) : un seul par ouvrier et par jour, porté par la case où il est tapé.
+    const mark = app.absences.find((a) => a.workerId === workerId && a.date === date);
+    const here = !!mark && mark.siteId === siteId;
+    const shown = () => (prev ? fmtH(prev) : here ? tr("V") : "");
+    const dayText = `${date.slice(8)}/${date.slice(5, 7)}`;
     input.classList.remove("invalid");
+    if (isAbsenceMark(input.value)) {
+      if (here) { input.value = tr("V"); return; }
+      if (app.otherHours(date, workerId, siteId) > 0) {
+        input.value = shown();
+        toast(T`${app.workerName(workerId)} a déjà des heures le ${dayText} sur un autre lieu : un jour V est un jour sans heures.`, "error");
+        return;
+      }
+      input.value = tr("V");
+      try {
+        if (prev > 0) await app.setHours(date, workerId, siteId, 0);   // la case devient V : ses heures sont retirées
+        const saving = app.setAbsence(date, workerId, siteId, true);
+        updateTotals();
+        await saving;
+      } catch (err) { updateTotals(); toast("Non enregistré : " + err.message, "error"); }
+      return;
+    }
+    const parsed = parseHours(input.value);
     if (parsed === null) {
-      input.value = fmtH(prev);
-      toast("Heures non valides. Exemples : 8 · 7,5 · 7h30 (24 h maximum).", "error");
+      input.value = shown();
+      toast("Heures non valides. Exemples : 8 · 7,5 · 7h30 (24 h maximum). V = jour non travaillé.", "error");
+      return;
+    }
+    if (parsed > 0 && mark && !here) {
+      input.value = shown();
+      toast(T`Le ${dayText} est un jour V pour ${app.workerName(workerId)} : retirez d'abord le V.`, "error");
+      return;
+    }
+    if (here) {
+      // des heures, ou une case vidée, à la place du V : le V est retiré
+      input.value = fmtH(parsed);
+      try {
+        await app.setAbsence(date, workerId, siteId, false);
+        if (parsed > 0) await app.setHours(date, workerId, siteId, parsed);
+        updateTotals();
+      } catch (err) { updateTotals(); toast("Non enregistré : " + err.message, "error"); }
       return;
     }
     if (parsed === prev) { input.value = fmtH(prev); return; }
@@ -439,7 +479,8 @@ export function renderCalendar(app, root) {
 
     const rowSum = new Map(), groupSum = new Map(), dayH = new Array(n).fill(0);
     let grandH = 0, grandA = 0;
-    for (const input of inputs.values()) { if (document.activeElement !== input) input.value = ""; input.classList.remove("warn"); input.removeAttribute("title"); }
+    for (const input of inputs.values()) { if (document.activeElement !== input) input.value = ""; input.classList.remove("warn", "absent"); input.removeAttribute("title"); }
+    const filled = new Set();
     for (const e of app.entries) {
       const hours = Number(e.hours) || 0;
       if (hours <= 0) continue;
@@ -453,6 +494,7 @@ export function renderCalendar(app, root) {
       dayH[i] = add2(dayH[i], hours);
       grandH = add2(grandH, hours); grandA = add2(grandA, p.amount);
       const input = inputs.get(rk + "|" + e.date);
+      filled.add(rk + "|" + e.date);
       if (input) {
         if (document.activeElement !== input) input.value = fmtH(hours);
         if (p.source === "none") { input.classList.add("warn"); input.title = tr("Tarif manquant pour ce jour : montant compté à 0 €"); }
@@ -460,6 +502,17 @@ export function renderCalendar(app, root) {
         else if (p.source === "free") input.title = `${tr("Heures sans tarif : non facturées, le forfait est dépassé par les heures au tarif")} · ${tr(DAY_LABELS[p.type])}`;
         else input.title = `${tr(fmtEur(p.rate) + "/h")} · ${tr(DAY_LABELS[p.type])} · ${fmtEur(p.amount)}`;
       }
+    }
+    // Jours « V » : la lettre s'affiche dans la case où elle a été tapée
+    for (const a of app.absences) {
+      const key = a[gKey] + "|" + a[cKey] + "|" + a.date;
+      const input = inputs.get(key);
+      if (!input || filled.has(key)) continue;
+      if (document.activeElement !== input) input.value = tr("V");
+      input.classList.add("absent");
+      const def = app.ctx.workers.get(a.workerId) || {};
+      const off = Number(def.billFixedMonth) > 0 ? Number(def.billFixedOff) || 0 : 0;
+      input.title = off > 0 ? `${tr("Jour V : non travaillé")} · − ${fmtEur(off)}` : tr("Jour V : non travaillé");
     }
     // Sur téléphone les colonnes de totaux sont masquées : le total du mois est rappelé sous le nom.
     const sumText = (s) => (s ? `${tr(fmtNum(s.h) + " h")} · ${fmtEur(s.a)}` : "");

@@ -64,7 +64,7 @@ const store = new SupaStore(fakeClient());
 
 // 1. Un visiteur non connecté (rôle anon) n'a accès à rien.
 await db.exec("set role anon");
-for (const t of ["workers", "entries", "expenses", "rates", "pay_rates", "plan", "commission_bases", "bill_fixed_months"]) await assert.rejects(db.query(`select * from public.${t}`), /permission denied/);
+for (const t of ["workers", "entries", "expenses", "rates", "pay_rates", "plan", "commission_bases", "bill_fixed_months", "absences"]) await assert.rejects(db.query(`select * from public.${t}`), /permission denied/);
 await assert.rejects(db.query("insert into public.workers (name) values ('x')"), /permission denied/);
 ok("rôle anon : lecture et écriture refusées");
 // 1 bis. Connecté mais absent de la liste « acces » : rien à lire, rien à écrire.
@@ -161,15 +161,16 @@ ok("suppression d'un ouvrier sans heures et d'une ligne d'heures");
 
 // 6 ter. Commission : enregistrée et relue ; valeur par défaut pour un ouvrier créé sans elle ; hors limites refusé
 const wC = { id: crypto.randomUUID(), name: "Avec commission", role: null, fixedDay: 0, fixedMonth: 0, commissionPct: 7.5, commissionBase: "labour", payFixedMonth: 3700,
-  billFixedMonth: 3700, billFixedFrom: "2026-11-01", noPay: true, active: true };
+  billFixedMonth: 3700, billFixedFrom: "2026-11-01", billFixedOff: 142, noPay: true, active: true };
 await store.upsert("workers", wC);
 const wD = { id: crypto.randomUUID(), name: "Sans commission", role: null, fixedDay: 0, fixedMonth: 0, active: true };
 await store.upsert("workers", wD);
 ref = await store.loadRef();
 assert.deepEqual(ref.workers.find((x) => x.id === wC.id), wC);
-assert.deepEqual(ref.workers.find((x) => x.id === wD.id), { ...wD, commissionPct: 0, commissionBase: "total", payFixedMonth: 0, billFixedMonth: 0, billFixedFrom: null, noPay: false });
+assert.deepEqual(ref.workers.find((x) => x.id === wD.id), { ...wD, commissionPct: 0, commissionBase: "total", payFixedMonth: 0, billFixedMonth: 0, billFixedFrom: null, billFixedOff: 0, noPay: false });
 await assert.rejects(store.upsert("workers", { ...wC, payFixedMonth: -1 }), /check/i);
 await assert.rejects(store.upsert("workers", { ...wC, billFixedMonth: -1 }), /check/i);
+await assert.rejects(store.upsert("workers", { ...wC, billFixedOff: -1 }), /check/i);
 // forfait facturé : mois de départ retiré puis remis ; montant indiqué pour un mois, remplacé, borné, protégé
 await store.upsert("workers", { ...wC, billFixedFrom: null });
 assert.equal((await store.loadRef()).workers.find((x) => x.id === wC.id).billFixedFrom, null);
@@ -208,6 +209,30 @@ assert.equal((await store.loadRange("2027-03-01", "2027-03-31")).bases.length, 0
 assert.equal((await store.loadRange("2027-03-01", "2027-03-31")).billMonths.length, 0, "le montant du mois part avec l'ouvrier");
 ok("commission : enregistrée, 0 % par défaut, hors limites refusé ; montant du mois remplacé, protégé, parti avec l'ouvrier");
 ok("forfait facturé, mois de départ et patron : enregistrés ; montant du mois remplacé, protégé, parti avec l'ouvrier");
+
+// 6 quater. Jours « V » : un par ouvrier et par jour ; rattaché à la ligne où il est tapé ; protégé ; suit l'ouvrier et le lieu
+const wV = { id: crypto.randomUUID(), name: "Avec jours V", role: null, fixedDay: 0, fixedMonth: 0, billFixedMonth: 3700, billFixedOff: 142, active: true };
+await store.upsert("workers", wV);
+const sV = { id: crypto.randomUUID(), name: "Lieu des jours V", client: null, typeId: (await store.loadRef()).types[0].id, active: true };
+await store.upsert("sites", sV);
+await store.upsert("absences", { workerId: wV.id, date: "2027-03-10", siteId: sV.id });
+await store.upsert("absences", { workerId: wV.id, date: "2027-03-11", siteId: null });
+await store.upsert("absences", { workerId: wV.id, date: "2027-03-10", siteId: null });   // le même jour : remplacé, pas doublé
+await store.upsert("absences", { workerId: wV.id, date: "2027-03-10", siteId: sV.id });
+await store.upsert("absences", { workerId: wV.id, date: "2027-04-02", siteId: sV.id });
+const sortV = (l) => l.slice().sort((a, b) => (a.date < b.date ? -1 : 1));
+assert.deepEqual(sortV((await store.loadRange("2027-03-01", "2027-03-31")).absences), [{ workerId: wV.id, date: "2027-03-10", siteId: sV.id }, { workerId: wV.id, date: "2027-03-11", siteId: null }]);
+await as("intrus@exemple.be");
+assert.equal((await store.loadRange("2027-03-01", "2027-04-30")).absences.length, 0);
+await assert.rejects(store.upsert("absences", { workerId: wV.id, date: "2027-03-20", siteId: null }), /Accès refusé/);
+await as("autorise@exemple.be");
+await store.remove("absences", { workerId: wV.id, date: "2027-03-11" });
+assert.equal((await store.loadRange("2027-03-01", "2027-03-31")).absences.length, 1);
+await store.remove("sites", sV);   // le lieu disparaît : le jour V reste, sans lieu
+assert.deepEqual(sortV((await store.loadRange("2027-03-01", "2027-04-30")).absences), [{ workerId: wV.id, date: "2027-03-10", siteId: null }, { workerId: wV.id, date: "2027-04-02", siteId: null }]);
+await store.remove("workers", wV);   // l'ouvrier disparaît : ses jours V aussi
+assert.equal((await store.loadRange("2027-03-01", "2027-04-30")).absences.length, 0);
+ok("jours V : un par jour, remplacé sans doublon, protégés, gardés sans lieu, partis avec l'ouvrier");
 
 // 6 bis. Planning du mois : un chantier s'y inscrit sans ouvrier ; pas de doublon ; réservé aux comptes autorisés
 const siteP = { id: crypto.randomUUID(), name: "Chantier planifié", client: null, typeId: ref.types[0].id, active: true };

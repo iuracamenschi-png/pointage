@@ -54,6 +54,10 @@ En dessous de 720 px de large (réglé sur un Samsung Galaxy A55, 412 px ; véri
   « D'office depuis » : à partir de ce mois, le forfait compte même sans aucune heure encodée, tant que l'ouvrier est actif
   (vide = seulement les mois où il a des heures). « Sauf indication contraire » : un montant tapé pour le mois affiché
   remplace le forfait et les heures pour ce mois-là (0 = rien de facturé).
+- **Jour « V »** : un `V` tapé dans une case du calendrier (lettre latine ou « В » du clavier russe) marque un jour non travaillé
+  pour cet ouvrier. Un seul V par ouvrier et par jour ; pas d'heures ce jour-là. Si sa fiche indique une
+  « Retenue par jour V », chaque V retire ce montant de son forfait du mois (sans descendre sous 0 ; un montant tapé
+  pour le mois n'est pas réduit). Les heures au tarif sont alors comparées au forfait réduit. Sans retenue, le V est un simple repère.
 - **Patron, sans salaire** (case dans la fiche) : rien n'est compté pour lui dans la paie ; tout ce qu'il facture va dans la marge.
 - **D'où vient la marge** : un clic sur la marge (tuile du calendrier, onglet Paie, fiche d'un ouvrier) ouvre son calcul
   ligne par ligne, puis la marge par ouvrier et par lieu. La marge d'un lieu = ce qui est facturé sur ce lieu

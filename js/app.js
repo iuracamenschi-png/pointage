@@ -34,6 +34,7 @@ const app = {
   plan: [],        // lignes du planning du mois affiché (lieux et ouvriers prévus, avec ou sans heures)
   bases: [],       // montants indiqués à la main pour la commission, pour le mois affiché
   billMonths: [],  // montants facturés indiqués à la main pour les ouvriers au forfait, pour le mois affiché
+  absences: [],    // jours « V » (jour non travaillé) du mois affiché : { workerId, date, siteId }
   summary: null,
   view: "calendrier",
   ui: {},          // état propre à chaque vue (onglet, sélection…)
@@ -51,7 +52,7 @@ const app = {
     this.ref = await this.store.loadRef();
     this.ctx = makeContext(this.ref);
   },
-  recompute() { this.summary = summarize(this.ctx, this.entries, this.expenses, this.bases, { month: this.monthKey(), billMonths: this.billMonths }); },
+  recompute() { this.summary = summarize(this.ctx, this.entries, this.expenses, this.bases, { month: this.monthKey(), billMonths: this.billMonths, absences: this.absences }); },
   /** Une saisie chiffrée comme dans les totaux du mois : sa part du forfait si l'ouvrier est au forfait, sinon heures × tarif. */
   priced(entry) { return this.summary.lines.get(entry.workerId + "|" + entry.date + "|" + entry.siteId) || priceEntry(this.ctx, entry); },
   async loadMonth() {
@@ -62,6 +63,7 @@ const app = {
     this.plan = data.plan || [];
     this.bases = data.bases || [];
     this.billMonths = data.billMonths || [];
+    this.absences = data.absences || [];
     this.recompute();
   },
 
@@ -79,6 +81,8 @@ const app = {
   async setHours(date, workerId, siteId, hours, note) {
     const i = this.entries.findIndex((e) => e.date === date && e.workerId === workerId && e.siteId === siteId);
     const before = i >= 0 ? { ...this.entries[i] } : null;
+    // Un jour « V » est un jour sans heures : il faut d'abord retirer le V.
+    if (hours > 0 && this.absences.some((a) => a.workerId === workerId && a.date === date)) throw new Error(tr("ce jour est un jour V pour cet ouvrier ; retirez d'abord le V dans le calendrier"));
     const row = { date, workerId, siteId, hours, note: note !== undefined ? note : before ? before.note : null };
     if (hours > 0) { if (i >= 0) this.entries[i] = row; else this.entries.push(row); }
     else if (i >= 0) this.entries.splice(i, 1);
@@ -103,6 +107,16 @@ const app = {
     this.recompute();
     try { await this.write(() => (amount === null ? this.store.remove("bases", row) : this.store.upsert("bases", row))); }
     catch (e) { this.bases = before; this.recompute(); throw e; }
+  },
+  /** Marque (ou retire) un jour « V » pour un ouvrier : un seul par jour, rattaché à la ligne du calendrier où il est tapé. */
+  async setAbsence(date, workerId, siteId, on) {
+    const before = this.absences;
+    const row = { workerId, date, siteId: siteId || null };
+    this.absences = before.filter((a) => !(a.workerId === workerId && a.date === date));
+    if (on) this.absences.push(row);
+    this.recompute();
+    try { await this.write(() => (on ? this.store.upsert("absences", row) : this.store.remove("absences", row))); }
+    catch (e) { this.absences = before; this.recompute(); throw e; }
   },
   /** Montant facturé pour un ouvrier au forfait, pour le mois affiché, à la place de son forfait. null = retour au forfait. */
   async setBillMonth(workerId, amount) {
@@ -157,8 +171,8 @@ const app = {
   },
   async removeRef(name, row) {
     await this.write(() => this.store.remove(name, row));
-    if (name === "sites") this.plan = this.plan.filter((p) => p.siteId !== row.id);
-    if (name === "workers") { this.plan = this.plan.filter((p) => p.workerId !== row.id); this.bases = this.bases.filter((b) => b.workerId !== row.id); this.billMonths = this.billMonths.filter((b) => b.workerId !== row.id); }
+    if (name === "sites") { this.plan = this.plan.filter((p) => p.siteId !== row.id); this.absences = this.absences.map((a) => (a.siteId === row.id ? { ...a, siteId: null } : a)); }
+    if (name === "workers") { this.plan = this.plan.filter((p) => p.workerId !== row.id); this.bases = this.bases.filter((b) => b.workerId !== row.id); this.billMonths = this.billMonths.filter((b) => b.workerId !== row.id); this.absences = this.absences.filter((a) => a.workerId !== row.id); }
     await this.loadRef();
     this.recompute();
   },

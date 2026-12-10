@@ -54,6 +54,9 @@ alter table public.workers add column if not exists bill_fixed_month numeric(10,
   check (bill_fixed_month >= 0);
 alter table public.workers add column if not exists bill_fixed_from date;
 alter table public.workers add column if not exists no_pay boolean not null default false;
+-- Retenue sur le forfait facturé pour chaque jour marqué « V » (jour non travaillé) dans le calendrier.
+alter table public.workers add column if not exists bill_fixed_off numeric(10,2) not null default 0
+  check (bill_fixed_off >= 0);
 
 -- Montant facturé indiqué à la main pour un ouvrier au forfait, pour un mois donné (« sauf indication contraire »).
 create table if not exists public.bill_fixed_months (
@@ -149,6 +152,15 @@ create table if not exists public.plan (
 create index if not exists plan_site_idx on public.plan (site_id);
 create index if not exists plan_worker_idx on public.plan (worker_id);
 
+-- Jours « V » (jour non travaillé) : un par ouvrier et par jour, tapé dans une case du calendrier.
+-- site_id = la ligne où il a été tapé. Chaque V retire workers.bill_fixed_off du forfait facturé du mois.
+create table if not exists public.absences (
+  worker_id uuid not null references public.workers(id) on delete cascade,
+  day       date not null,
+  site_id   uuid references public.sites(id) on delete set null,
+  primary key (worker_id, day)
+);
+
 -- Frais : liés à un ouvrier, à un lieu, ou aux deux ; « reimburse » = à rembourser à l'ouvrier
 create table if not exists public.expenses (
   id          uuid primary key default gen_random_uuid(),
@@ -216,7 +228,7 @@ grant select, insert, update, delete on public.acces to service_role;
 do $$
 declare t text;
 begin
-  foreach t in array array['place_types','sites','workers','rates','site_rates','pay_rates','holidays','entries','expenses','plan','commission_bases','bill_fixed_months'] loop
+  foreach t in array array['place_types','sites','workers','rates','site_rates','pay_rates','holidays','entries','expenses','plan','commission_bases','bill_fixed_months','absences'] loop
     execute format('alter table public.%I enable row level security', t);
     execute format('revoke all on public.%I from anon', t);
     execute format('grant select, insert, update, delete on public.%I to authenticated', t);

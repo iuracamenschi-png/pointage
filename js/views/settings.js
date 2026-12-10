@@ -391,7 +391,8 @@ export function renderSettings(app, root) {
       ...[...app.entries].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0)).map((e) => {
         const p = app.priced(e); const s = app.ctx.sites.get(e.siteId);
         return [fmtDate(e.date), app.workerName(e.workerId), app.siteName(e.siteId), s ? app.typeName(s.typeId) : "", DAY_LABELS[p.type], Number(e.hours), p.source === "fixed" ? "forfait" : p.rate, p.amount, e.note || ""];
-      })]);
+      }),
+      ...[...app.absences].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0)).map((a) => [fmtDate(a.date), app.workerName(a.workerId), a.siteId ? app.siteName(a.siteId) : "", "", "", "V", "", "", "jour non travaillé"])]);
     const expCsv = () => toCsv([["Date", "Ouvrier", "Lieu", "Catégorie", "Description", "Montant", "À rembourser"],
       ...[...app.expenses].sort((a, b) => (a.date < b.date ? -1 : 1)).map((x) => [fmtDate(x.date), x.workerId ? app.workerName(x.workerId) : "", x.siteId ? app.siteName(x.siteId) : "",
         x.category || "", x.description || "", Number(x.amount), x.reimburse ? "oui" : "non"])]);

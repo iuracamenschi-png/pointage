@@ -135,9 +135,11 @@ const emptyHours = () => ({ weekday: 0, saturday: 0, sunday: 0, holiday: 0 });
  * - si ses heures au tarif facturé dépassent le forfait, ce sont elles qui sont facturées (billMode "over") ;
  * - un montant indiqué à la main pour le mois (period.billMonths) remplace tout (billMode "forced") ;
  * - le forfait (ou le montant du mois) est réparti sur ses lignes au prorata des heures : c'est la part de chaque lieu.
+ * - chaque jour « V » (jour non travaillé, period.absences) retire billFixedOff du forfait du mois, sans descendre sous 0 ;
+ *   un montant indiqué à la main pour le mois n'est pas réduit.
  * Ouvrier sans salaire (noPay, le patron) : rien à lui payer, ce qu'il facture va entièrement dans la marge.
  *
- * period = { month: "AAAA-MM" du mois résumé, billMonths: [{ workerId, amount }] pour ce mois }.
+ * period = { month: "AAAA-MM" du mois résumé, billMonths: [{ workerId, amount }] pour ce mois, absences: [{ workerId, date }] }.
  */
 export function summarize(ctx, entries, expenses, bases = [], period = {}) {
   const month = period.month ? String(period.month).slice(0, 7) : null;
@@ -145,7 +147,7 @@ export function summarize(ctx, entries, expenses, bases = [], period = {}) {
   const sites = new Map();
   const W = (id) => {
     if (!workers.has(id)) {
-      workers.set(id, { hours: emptyHours(), hoursTotal: 0, labour: 0, labourHourly: 0, billFixed: 0, billExtra: 0, billMode: "hourly", labourUnallocated: 0, noPay: false,
+      workers.set(id, { hours: emptyHours(), hoursTotal: 0, labour: 0, labourHourly: 0, billFixed: 0, billFixedGross: 0, billOff: 0, billCut: 0, absentDays: 0, absentDates: [], billExtra: 0, billMode: "hourly", labourUnallocated: 0, noPay: false,
         byType: new Map(), bySite: new Map(),
         days: new Set(), missing: 0, lines: [], fixedDay: 0, fixedMonth: 0, commissionPct: 0, commissionBase: "total", commissionOn: 0, commission: 0, commissionMissing: false,
         fixed: 0, fixedUnallocated: 0, refunds: [], refund: 0, total: 0, pay: 0, payHourly: 0, payFixed: 0, payExtra: 0, payMissing: 0, payTotal: 0, margin: 0 });
@@ -216,6 +218,12 @@ export function summarize(ctx, entries, expenses, bases = [], period = {}) {
   for (const def of ctx.workers.values()) {
     if (num(def.billFixedMonth) > 0 && (forced.has(def.id) || billedByDefault(def, month))) W(def.id);
   }
+  // Jours « V » du mois, par ouvrier (un jour ne compte qu'une fois)
+  const absent = new Map();
+  for (const a of period.absences || []) {
+    if (!absent.has(a.workerId)) absent.set(a.workerId, new Set());
+    absent.get(a.workerId).add(a.date);
+  }
 
   const lines = new Map();   // ligne chiffrée d'une saisie : "ouvrier|date|lieu"
   const totals = { hours: emptyHours(), hoursTotal: 0, labour: 0, labourUnallocated: 0, fixed: 0, fixedUnallocated: 0, commission: 0, commissionMissing: 0, refund: 0, due: 0, siteCost: 0, missing: 0,
@@ -227,10 +235,16 @@ export function summarize(ctx, entries, expenses, bases = [], period = {}) {
     // --- Main-d'œuvre facturée : à l'heure, ou au forfait du mois
     w.labourHourly = w.labour;
     const billFixed = num(def.billFixedMonth);
+    w.absentDates = [...(absent.get(id) || [])].sort();
+    w.absentDays = w.absentDates.length;
     if (billFixed > 0) {
       w.missing = 0;   // au forfait : un tarif vide n'est pas un oubli, ces heures servent à répartir le forfait
       const isForced = forced.has(id);
-      w.billFixed = isForced ? forced.get(id) : n > 0 || billedByDefault(def, month) ? billFixed : 0;
+      w.billFixedGross = n > 0 || billedByDefault(def, month) ? billFixed : 0;
+      // chaque jour « V » retire un montant fixe du forfait du mois ; un montant indiqué à la main n'est pas réduit
+      w.billOff = num(def.billFixedOff);
+      w.billCut = isForced ? 0 : Math.min(w.billFixedGross, money(w.absentDays, w.billOff));
+      w.billFixed = isForced ? forced.get(id) : add(w.billFixedGross, -w.billCut);
       if (isForced || w.billFixed >= w.labourHourly) {
         w.billMode = isForced ? "forced" : "fixed";
         w.labour = w.billFixed;

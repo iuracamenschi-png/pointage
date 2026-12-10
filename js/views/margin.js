@@ -99,10 +99,11 @@ export function openMarginDialog(app, workerId = null) {
 
       h("section", { class: "sheet-section" }, h("h3", null, "Le calcul"),
         h("table", { class: "list compact calc", id: "margin-calc" }, h("tbody", null,
-          w.billMode === "fixed" ? line(T`Forfait facturé du mois (heures au tarif facturé : ${fmtEur(w.labourHourly)})`, signed(w.labour))
+          w.billMode === "fixed" ? line(T`Forfait facturé du mois (heures au tarif facturé : ${fmtEur(w.labourHourly)})`, signed(w.billCut ? w.billFixedGross : w.labour))
             : w.billMode === "forced" ? line("Montant facturé indiqué pour ce mois, à la place du forfait", signed(w.labour))
             : w.billMode === "over" ? line(T`Heures au tarif facturé, au-dessus du forfait de ${fmtEur(w.billFixed)}`, signed(w.labour))
             : line(T`Main-d'œuvre facturée (${fmtNum(w.hoursTotal)} h × tarif facturé)`, signed(w.labour)),
+          w.billMode === "fixed" && w.billCut ? line(T`Jours V : ${w.absentDays} × ${fmtEur(w.billOff)} retirés du forfait`, signed(-w.billCut)) : null,
           w.fixedDay ? line(T`Forfait par jour travaillé (${w.days.size} jour${w.days.size > 1 ? "s" : ""})`, signed(w.fixedDay)) : null,
           w.fixedMonth ? line("Forfait mensuel", signed(w.fixedMonth)) : null,
           w.commissionPct > 0 ? line(T`Commission (${fmtNum(w.commissionPct)} %)`, signed(w.commission)) : null,
