@@ -1,5 +1,5 @@
 // Accès aux données : Supabase si js/config.js est rempli, sinon mode démo (localStorage).
-import { ymd } from "./calc.js";
+import { ymd } from "./calc.js?v=e8c7d271fce6";
 
 const TABLES = {
   types: { table: "place_types", key: ["id"], cols: { id: "id", name: "name" } },

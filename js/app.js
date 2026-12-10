@@ -1,14 +1,14 @@
 // Démarrage, état partagé et navigation.
-import { createStore, uuid } from "./store.js";
-import { MONTHS, daysInMonth, ymd, makeContext, summarize, priceEntry } from "./calc.js";
-import { h, fill, toast, confirmDialog, PHONE_QUERY } from "./ui.js";
-import { T, tr, LANGS, getLang, setLang, initLang } from "./i18n.js";
-import { renderCalendar } from "./views/calendar.js";
-import { renderDay } from "./views/day.js";
-import { renderStatements } from "./views/statements.js";
-import { renderPay } from "./views/pay.js";
-import { renderExpenses } from "./views/expenses.js";
-import { renderSettings } from "./views/settings.js";
+import { createStore, uuid } from "./store.js?v=e8c7d271fce6";
+import { MONTHS, daysInMonth, ymd, makeContext, summarize, priceEntry } from "./calc.js?v=e8c7d271fce6";
+import { h, fill, toast, confirmDialog, PHONE_QUERY } from "./ui.js?v=e8c7d271fce6";
+import { T, tr, LANGS, getLang, setLang, initLang } from "./i18n.js?v=e8c7d271fce6";
+import { renderCalendar } from "./views/calendar.js?v=e8c7d271fce6";
+import { renderDay } from "./views/day.js?v=e8c7d271fce6";
+import { renderStatements } from "./views/statements.js?v=e8c7d271fce6";
+import { renderPay } from "./views/pay.js?v=e8c7d271fce6";
+import { renderExpenses } from "./views/expenses.js?v=e8c7d271fce6";
+import { renderSettings } from "./views/settings.js?v=e8c7d271fce6";
 
 const VIEWS = [
   { id: "calendrier", label: "Calendrier", render: renderCalendar },

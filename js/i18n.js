@@ -1,6 +1,6 @@
 // Langue de l'interface. Le français est la langue du code ; les autres langues sont des dictionnaires
 // « texte français → traduction » (voir i18n-ru.js). Un texte absent du dictionnaire reste en français.
-import { RU } from "./i18n-ru.js";
+import { RU } from "./i18n-ru.js?v=e8c7d271fce6";
 
 const DICTS = { ru: RU };
 export const LANGS = [["fr", "Français"], ["ru", "Русский"]];

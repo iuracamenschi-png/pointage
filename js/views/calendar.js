@@ -1,11 +1,11 @@
 // Calendrier du mois : une ligne par lieu et par ouvrier, une colonne par jour.
-import { T, tr, weekdayLetter, locale } from "../i18n.js";
-import { DAY_LABELS, WEEKDAY_LETTERS, daysInMonth, ymd, dayType, weekdayOf } from "../calc.js";
-import { h, fmtH, fmtEur, fmtNum, fmtLongDate, parseHours, isAbsenceMark, toast, select, byName, isPhone } from "../ui.js";
-import { openWorkerSheet } from "./worker.js";
-import { openSiteSheet } from "./site.js";
-import { openNewWorkerDialog, openNewSiteDialog } from "./create.js";
-import { openMarginDialog } from "./margin.js";
+import { T, tr, weekdayLetter, locale } from "../i18n.js?v=e8c7d271fce6";
+import { DAY_LABELS, WEEKDAY_LETTERS, daysInMonth, ymd, dayType, weekdayOf } from "../calc.js?v=e8c7d271fce6";
+import { h, fmtH, fmtEur, fmtNum, fmtLongDate, parseHours, isAbsenceMark, toast, select, byName, isPhone } from "../ui.js?v=e8c7d271fce6";
+import { openWorkerSheet } from "./worker.js?v=e8c7d271fce6";
+import { openSiteSheet } from "./site.js?v=e8c7d271fce6";
+import { openNewWorkerDialog, openNewSiteDialog } from "./create.js?v=e8c7d271fce6";
+import { openMarginDialog } from "./margin.js?v=e8c7d271fce6";
 
 // Anciennes lignes gardées sur l'appareil (avant le planning partagé) : lues une dernière fois, puis effacées.
 function takeLegacyPins(key) {

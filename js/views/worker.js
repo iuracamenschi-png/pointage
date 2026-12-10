@@ -1,10 +1,10 @@
 // Fiche d'un ouvrier : tarif de base par type de lieu, tarifs propres à un lieu, frais fixes, identité.
 // S'ouvre d'un clic sur son nom, depuis n'importe quel écran. Chaque champ s'enregistre dès qu'on le quitte.
-import { T, tr } from "../i18n.js";
-import { DAY_LABELS, DAY_TYPES } from "../calc.js";
-import { h, fill, fmtEur, fmtNum, fmtField, readMoney, parseMoney, toast, select, byName, openModal } from "../ui.js";
-import { overrideRow, overrideHead } from "./rategrid.js";
-import { openMarginDialog } from "./margin.js";
+import { T, tr } from "../i18n.js?v=e8c7d271fce6";
+import { DAY_LABELS, DAY_TYPES } from "../calc.js?v=e8c7d271fce6";
+import { h, fill, fmtEur, fmtNum, fmtField, readMoney, parseMoney, toast, select, byName, openModal } from "../ui.js?v=e8c7d271fce6";
+import { overrideRow, overrideHead } from "./rategrid.js?v=e8c7d271fce6";
+import { openMarginDialog } from "./margin.js?v=e8c7d271fce6";
 
 export function openWorkerSheet(app, workerId, opts = {}) {
   const found = app.ctx.workers.get(workerId);

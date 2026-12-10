@@ -1,10 +1,10 @@
 // Paie du mois : ce que l'on paie à chaque ouvrier (heures × tarif payé + frais à rembourser),
 // en face de ce qui est facturé, avec la marge.
-import { T, tr } from "../i18n.js";
-import { DAY_LABELS } from "../calc.js";
-import { h, fmtEur, fmtNum, fmtDate, exportText, toCsv, framed } from "../ui.js";
-import { openWorkerSheet } from "./worker.js";
-import { openMarginDialog } from "./margin.js";
+import { T, tr } from "../i18n.js?v=e8c7d271fce6";
+import { DAY_LABELS } from "../calc.js?v=e8c7d271fce6";
+import { h, fmtEur, fmtNum, fmtDate, exportText, toCsv, framed } from "../ui.js?v=e8c7d271fce6";
+import { openWorkerSheet } from "./worker.js?v=e8c7d271fce6";
+import { openMarginDialog } from "./margin.js?v=e8c7d271fce6";
 
 /** Marge cliquable : ouvre « D'où vient la marge », pour un ouvrier ou pour tout le mois. */
 const marginLink = (app, value, workerId, id) => h("button", { type: "button", class: "link margin-link" + (value < 0 ? " neg" : ""), id: id || null, title: "Voir d'où vient la marge",

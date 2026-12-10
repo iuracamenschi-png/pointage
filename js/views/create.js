@@ -1,7 +1,7 @@
 // Création rapide d'un ouvrier ou d'un lieu, depuis n'importe quel écran (calendrier, fiche du jour…).
-import { T, tr } from "../i18n.js";
-import { h, toast, select, byName, openModal } from "../ui.js";
-import { uuid } from "../store.js";
+import { T, tr } from "../i18n.js?v=e8c7d271fce6";
+import { h, toast, select, byName, openModal } from "../ui.js?v=e8c7d271fce6";
+import { uuid } from "../store.js?v=e8c7d271fce6";
 
 /** Ouvre « Nouvel ouvrier ». onCreated(id) est appelé une fois l'ouvrier enregistré. */
 export function openNewWorkerDialog(app, onCreated) {

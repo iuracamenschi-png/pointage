@@ -1,8 +1,8 @@
 // Frais du mois : achats liés à un lieu et dépenses à rembourser à un ouvrier.
-import { T, tr } from "../i18n.js";
-import { ymd } from "../calc.js";
-import { h, fmtEur, fmtDate, fmtField, parseMoney, toast, select, byName } from "../ui.js";
-import { uuid } from "../store.js";
+import { T, tr } from "../i18n.js?v=e8c7d271fce6";
+import { ymd } from "../calc.js?v=e8c7d271fce6";
+import { h, fmtEur, fmtDate, fmtField, parseMoney, toast, select, byName } from "../ui.js?v=e8c7d271fce6";
+import { uuid } from "../store.js?v=e8c7d271fce6";
 
 const CATEGORIES = ["Carburant", "Matériel", "Outillage", "Parking", "Repas", "Transport", "Autre"];
 

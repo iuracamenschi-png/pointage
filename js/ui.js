@@ -1,6 +1,6 @@
 // Petits outils d'interface : création d'éléments, formats, boîtes de dialogue, messages.
 
-import { tr, locale } from "./i18n.js";
+import { tr, locale } from "./i18n.js?v=e8c7d271fce6";
 
 /** Crée un élément. Les textes fixes et les infobulles sont traduits au passage. Les textes passent par textContent : aucun HTML saisi n'est interprété. */
 export function h(tag, attrs, ...children) {

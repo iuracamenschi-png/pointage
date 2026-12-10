@@ -129,6 +129,12 @@ Poussez ce dossier dans un dépôt GitHub, puis publiez-le :
 
 Le site a besoin d'être servi en HTTPS par un serveur : ouvrir `index.html` par double-clic ne fonctionne pas.
 
+**À chaque mise à jour du code**, juste avant de pousser : `node tools/stamp.mjs`. La commande donne une même version à
+tous les fichiers (`?v=…` dans les imports, et `version.json`). Le site relit `version.json` à chaque ouverture et demande
+tous ses fichiers avec cette version : les navigateurs reçoivent la mise à jour tout de suite, jamais un mélange d'anciens
+et de nouveaux fichiers (les hébergeurs gardent chaque fichier en mémoire une dizaine de minutes). Un onglet resté ouvert
+pendant une mise à jour affiche un bandeau « Le site a été mis à jour » : un clic recharge la nouvelle version.
+
 ## Sécurité
 
 - Les données ne sont lisibles et modifiables que par un compte connecté **et** inscrit dans la table `acces` :

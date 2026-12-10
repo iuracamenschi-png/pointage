@@ -1,7 +1,7 @@
 // « D'où vient la marge » : fenêtre ouverte en cliquant sur une marge.
 // Pour tout le mois (par ouvrier et par lieu), ou pour un seul ouvrier.
-import { T, tr } from "../i18n.js";
-import { h, fill, fmtEur, fmtNum, openModal } from "../ui.js";
+import { T, tr } from "../i18n.js?v=e8c7d271fce6";
+import { h, fill, fmtEur, fmtNum, openModal } from "../ui.js?v=e8c7d271fce6";
 
 const r2 = (v) => Math.round(v * 100) / 100;
 /** « + 1 234,00 € », « − 500,00 € » : le signe dit si la ligne ajoute ou retire de la marge. */

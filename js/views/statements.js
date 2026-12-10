@@ -1,9 +1,9 @@
 // Relevés du mois : ce qui est à facturer pour chaque ouvrier, et le coût de chaque lieu.
-import { T, tr } from "../i18n.js";
-import { DAY_LABELS, DAY_TYPES } from "../calc.js";
-import { h, fmtEur, fmtNum, fmtDate, exportText, toCsv, framed } from "../ui.js";
-import { openWorkerSheet } from "./worker.js";
-import { openSiteSheet } from "./site.js";
+import { T, tr } from "../i18n.js?v=e8c7d271fce6";
+import { DAY_LABELS, DAY_TYPES } from "../calc.js?v=e8c7d271fce6";
+import { h, fmtEur, fmtNum, fmtDate, exportText, toCsv, framed } from "../ui.js?v=e8c7d271fce6";
+import { openWorkerSheet } from "./worker.js?v=e8c7d271fce6";
+import { openSiteSheet } from "./site.js?v=e8c7d271fce6";
 
 const nameSort = (name) => (a, b) => name(a).localeCompare(name(b), "fr", { numeric: true });
 

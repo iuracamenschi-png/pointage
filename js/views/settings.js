@@ -1,10 +1,10 @@
 // Paramètres : ouvriers, lieux, tarifs, jours fériés, données.
-import { T, tr, locale } from "../i18n.js";
-import { DAY_LABELS, DAY_TYPES, belgianHolidays } from "../calc.js";
-import { h, fill, fmtEur, fmtNum, fmtDate, fmtField, readMoney, toast, select, byName, exportText, toCsv, framed, openModal } from "../ui.js";
-import { uuid } from "../store.js";
-import { openWorkerSheet } from "./worker.js";
-import { openSiteSheet } from "./site.js";
+import { T, tr, locale } from "../i18n.js?v=e8c7d271fce6";
+import { DAY_LABELS, DAY_TYPES, belgianHolidays } from "../calc.js?v=e8c7d271fce6";
+import { h, fill, fmtEur, fmtNum, fmtDate, fmtField, readMoney, toast, select, byName, exportText, toCsv, framed, openModal } from "../ui.js?v=e8c7d271fce6";
+import { uuid } from "../store.js?v=e8c7d271fce6";
+import { openWorkerSheet } from "./worker.js?v=e8c7d271fce6";
+import { openSiteSheet } from "./site.js?v=e8c7d271fce6";
 
 const TABS = [["ouvriers", "Ouvriers"], ["lieux", "Lieux"], ["tarifs", "Tarifs"], ["feries", "Jours fériés"], ["comptes", "Comptes"], ["donnees", "Données"]];
 

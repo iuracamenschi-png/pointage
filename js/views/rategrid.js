@@ -1,8 +1,8 @@
 // Ligne « tarif propre à un lieu » pour un couple ouvrier + lieu : 4 cases (semaine, samedi, dimanche, férié).
 // Case vide = tarif de base de l'ouvrier pour ce type de lieu, rappelé en gris dans la case.
-import { T, tr } from "../i18n.js";
-import { DAY_LABELS, DAY_TYPES } from "../calc.js";
-import { h, fmtField, readMoney, toast } from "../ui.js";
+import { T, tr } from "../i18n.js?v=e8c7d271fce6";
+import { DAY_LABELS, DAY_TYPES } from "../calc.js?v=e8c7d271fce6";
+import { h, fmtField, readMoney, toast } from "../ui.js?v=e8c7d271fce6";
 
 export function overrideRow(app, { workerId, siteId, label, meta, idPrefix, tracked, onSaved }) {
   const key = workerId + "|" + siteId;

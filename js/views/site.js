@@ -1,9 +1,9 @@
 // Fiche d'un lieu : tarifs propres des ouvriers sur ce lieu, puis nom, client, type.
 // S'ouvre d'un clic sur le nom du lieu. Chaque champ s'enregistre dès qu'on le quitte.
-import { T, tr } from "../i18n.js";
-import { DAY_TYPES } from "../calc.js";
-import { h, fill, fmtEur, fmtNum, toast, select, byName, openModal } from "../ui.js";
-import { overrideRow, overrideHead } from "./rategrid.js";
+import { T, tr } from "../i18n.js?v=e8c7d271fce6";
+import { DAY_TYPES } from "../calc.js?v=e8c7d271fce6";
+import { h, fill, fmtEur, fmtNum, toast, select, byName, openModal } from "../ui.js?v=e8c7d271fce6";
+import { overrideRow, overrideHead } from "./rategrid.js?v=e8c7d271fce6";
 
 export function openSiteSheet(app, siteId, opts = {}) {
   const found = app.ctx.sites.get(siteId);

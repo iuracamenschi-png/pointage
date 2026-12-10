@@ -1,9 +1,9 @@
 // Fiche d'un jour : toutes les lignes d'heures de la date, avec notes.
-import { T, tr } from "../i18n.js";
-import { DAY_LABELS, daysInMonth, ymd, dayType } from "../calc.js";
-import { h, fmtH, fmtEur, fmtNum, fmtLongDate, fmtDate, parseHours, toast, select, byName, openModal } from "../ui.js";
-import { openWorkerSheet } from "./worker.js";
-import { openSiteSheet } from "./site.js";
+import { T, tr } from "../i18n.js?v=e8c7d271fce6";
+import { DAY_LABELS, daysInMonth, ymd, dayType } from "../calc.js?v=e8c7d271fce6";
+import { h, fmtH, fmtEur, fmtNum, fmtLongDate, fmtDate, parseHours, toast, select, byName, openModal } from "../ui.js?v=e8c7d271fce6";
+import { openWorkerSheet } from "./worker.js?v=e8c7d271fce6";
+import { openSiteSheet } from "./site.js?v=e8c7d271fce6";
 
 function shift(dateStr, delta) {
   const [y, m, d] = dateStr.split("-").map(Number);
