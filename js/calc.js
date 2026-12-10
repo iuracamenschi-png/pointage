@@ -127,6 +127,8 @@ const emptyHours = () => ({ weekday: 0, saturday: 0, sunday: 0, holiday: 0 });
  * indiqué à la main pour le mois (« bases » : une ligne par ouvrier et par mois), selon sa fiche.
  * Un frais « à rembourser » s'ajoute au total à facturer et à ce qui est payé à l'ouvrier ; tout frais lié à un lieu
  * s'ajoute au coût de ce lieu.
+ * Les frais fixes d'un ouvrier (forfaits et commission) sont répartis sur les lieux où il a travaillé dans le mois,
+ * au prorata de ses heures : chaque lieu porte sa part (site.fixed). Sans heures ce mois-là, ils ne sont rattachés à aucun lieu.
  *
  * Forfait facturé (billFixedMonth) : l'ouvrier est facturé ce montant par mois à la place de ses heures × tarif.
  * - dû dès un jour travaillé ; et d'office, même sans heures, à partir du mois billFixedFrom tant qu'il est actif ;
@@ -146,18 +148,18 @@ export function summarize(ctx, entries, expenses, bases = [], period = {}) {
       workers.set(id, { hours: emptyHours(), hoursTotal: 0, labour: 0, labourHourly: 0, billFixed: 0, billExtra: 0, billMode: "hourly", labourUnallocated: 0, noPay: false,
         byType: new Map(), bySite: new Map(),
         days: new Set(), missing: 0, lines: [], fixedDay: 0, fixedMonth: 0, commissionPct: 0, commissionBase: "total", commissionOn: 0, commission: 0, commissionMissing: false,
-        fixed: 0, refunds: [], refund: 0, total: 0, pay: 0, payHourly: 0, payFixed: 0, payExtra: 0, payMissing: 0, payTotal: 0, margin: 0 });
+        fixed: 0, fixedUnallocated: 0, refunds: [], refund: 0, total: 0, pay: 0, payHourly: 0, payFixed: 0, payExtra: 0, payMissing: 0, payTotal: 0, margin: 0 });
     }
     return workers.get(id);
   };
   const S = (id) => {
     if (!sites.has(id)) {
-      sites.set(id, { hours: emptyHours(), hoursTotal: 0, labour: 0, pay: 0, margin: 0, byWorker: new Map(), costs: [], cost: 0, total: 0 });
+      sites.set(id, { hours: emptyHours(), hoursTotal: 0, labour: 0, fixed: 0, billed: 0, pay: 0, margin: 0, byWorker: new Map(), costs: [], cost: 0, total: 0 });
     }
     return sites.get(id);
   };
   const bump = (map, key, hours, amount, pay) => {
-    const cur = map.get(key) || { hours: 0, amount: 0, pay: 0 };
+    const cur = map.get(key) || { hours: 0, amount: 0, pay: 0, fixed: 0 };
     cur.hours = add(cur.hours, hours);
     cur.amount = add(cur.amount, amount);
     cur.pay = add(cur.pay, pay);
@@ -216,7 +218,7 @@ export function summarize(ctx, entries, expenses, bases = [], period = {}) {
   }
 
   const lines = new Map();   // ligne chiffrée d'une saisie : "ouvrier|date|lieu"
-  const totals = { hours: emptyHours(), hoursTotal: 0, labour: 0, labourUnallocated: 0, fixed: 0, commission: 0, commissionMissing: 0, refund: 0, due: 0, siteCost: 0, missing: 0,
+  const totals = { hours: emptyHours(), hoursTotal: 0, labour: 0, labourUnallocated: 0, fixed: 0, fixedUnallocated: 0, commission: 0, commissionMissing: 0, refund: 0, due: 0, siteCost: 0, missing: 0,
     pay: 0, payTotal: 0, payMissing: 0, margin: 0 };
   for (const [id, w] of workers) {
     const def = ctx.workers.get(id) || {};
@@ -268,6 +270,16 @@ export function summarize(ctx, entries, expenses, bases = [], period = {}) {
     if (w.commissionMissing) totals.commissionMissing += 1;
     w.commission = w.commissionPct > 0 ? percentOf(w.commissionOn, w.commissionPct) : 0;
     w.fixed = add(flat, w.commission);
+    // Frais fixes répartis sur ses lieux du mois, au prorata de ses heures (toutes ses heures, chantier comme usine)
+    const siteIds = [...w.bySite.keys()];
+    const shares = prorate(w.fixed, siteIds.map((k) => w.bySite.get(k).hours));
+    siteIds.forEach((k, i) => {
+      w.bySite.get(k).fixed = shares[i];
+      const s = S(k);
+      s.fixed = add(s.fixed, shares[i]);
+      s.byWorker.get(id).fixed = shares[i];
+    });
+    w.fixedUnallocated = siteIds.length ? 0 : w.fixed;
     w.total = add(add(w.labour, w.fixed), w.refund);
     // Paie : à l'heure, ou fixe mensuel garanti (dû dès un jour travaillé dans le mois). Le plus élevé des deux :
     // si le travail compté à l'heure dépasse le fixe, la différence (payExtra) est payée en plus.
@@ -283,6 +295,7 @@ export function summarize(ctx, entries, expenses, bases = [], period = {}) {
     totals.labour = add(totals.labour, w.labour);
     totals.labourUnallocated = add(totals.labourUnallocated, w.labourUnallocated);
     totals.fixed = add(totals.fixed, w.fixed);
+    totals.fixedUnallocated = add(totals.fixedUnallocated, w.fixedUnallocated);
     totals.commission = add(totals.commission, w.commission);
     totals.refund = add(totals.refund, w.refund);
     totals.due = add(totals.due, w.total);
@@ -293,8 +306,9 @@ export function summarize(ctx, entries, expenses, bases = [], period = {}) {
   }
   totals.margin = add(totals.due, -totals.payTotal);
   for (const s of sites.values()) {
-    s.margin = add(s.labour, -s.pay);   // marge sur la main-d'œuvre du lieu : facturé − payé
-    s.total = add(s.labour, s.cost);
+    s.billed = add(s.labour, s.fixed);   // facturé sur le lieu : main-d'œuvre + part des frais fixes
+    s.margin = add(s.billed, -s.pay);    // marge du lieu : facturé − payé
+    s.total = add(s.billed, s.cost);     // coût du lieu : main-d'œuvre + frais fixes + frais liés au lieu
     totals.siteCost = add(totals.siteCost, s.cost);
   }
   return { workers, sites, totals, lines };

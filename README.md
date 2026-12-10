@@ -56,8 +56,9 @@ En dessous de 720 px de large (réglé sur un Samsung Galaxy A55, 412 px ; véri
   remplace le forfait et les heures pour ce mois-là (0 = rien de facturé).
 - **Patron, sans salaire** (case dans la fiche) : rien n'est compté pour lui dans la paie ; tout ce qu'il facture va dans la marge.
 - **D'où vient la marge** : un clic sur la marge (tuile du calendrier, onglet Paie, fiche d'un ouvrier) ouvre son calcul
-  ligne par ligne, puis la marge par ouvrier et par lieu. La marge d'un lieu = main-d'œuvre facturée sur ce lieu − ce qui
-  est payé à l'heure pour ces heures ; les frais fixes facturés et le complément d'un fixe mensuel ne sont rattachés à aucun lieu.
+  ligne par ligne, puis la marge par ouvrier et par lieu. La marge d'un lieu = ce qui est facturé sur ce lieu
+  (main-d'œuvre + part des frais fixes, au prorata des heures) − ce qui est payé à l'heure pour ces heures ;
+  le complément d'un fixe mensuel payé n'est rattaché à aucun lieu.
 - **Frais fixes** d'un ouvrier = forfait par jour travaillé × nombre de jours avec des heures
   + forfait mensuel s'il a travaillé au moins un jour dans le mois
   + commission en % (0 à 100). La commission s'ajoute au total à facturer ; elle se calcule, au choix
@@ -66,8 +67,10 @@ En dessous de 720 px de large (réglé sur un Samsung Galaxy A55, 412 px ; véri
   pas de commission, et le relevé le signale). Elle est arrondie au centime, une fois par mois.
   Tout se règle par ouvrier.
 - **Total dû à un ouvrier** = main-d'œuvre + frais fixes + frais à rembourser.
-- **Coût d'un lieu** = main-d'œuvre prestée sur ce lieu + frais liés à ce lieu.
-  Les frais fixes des ouvriers ne sont pas répartis par lieu.
+- **Coût d'un lieu** = main-d'œuvre prestée sur ce lieu + part des frais fixes des ouvriers + frais liés à ce lieu.
+  Les **frais fixes d'un ouvrier** (forfait par jour, forfait mensuel, commission) sont répartis sur les lieux où il a
+  travaillé dans le mois, **au prorata de ses heures** (toutes ses heures, chantier comme usine), au centime près.
+  Un ouvrier sans heures ce mois-là (commission sur un montant indiqué, par exemple) : ses frais fixes ne sont rattachés à aucun lieu.
 - Un ouvrier ne peut pas dépasser 24 h sur une même date, tous lieux confondus.
 
 Ces règles sont dans `js/calc.js` et testées dans `tests/calc.test.mjs`.

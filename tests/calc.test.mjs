@@ -81,7 +81,19 @@ assert.equal(w3.missing, 1);
 const sa = r.sites.get("S-a");
 assert.equal(sa.labour, 180 + 300 + 485.63);
 assert.equal(sa.cost, 280);
-assert.equal(sa.total, 965.63 + 280);
+// Frais fixes répartis sur les lieux au prorata des heures de chaque ouvrier :
+// W-1 : 75 € sur 29 h → S-a 9 h = 23,28 ; S-u 6 h = 15,51 ; S-b 14 h = 36,21. W-2 : 150 € sur son seul lieu, S-a.
+assert.equal(sa.fixed, 173.28, "23,28 de W-1 + 150 de W-2");
+assert.equal(sa.billed, 1138.91, "main-d'œuvre 965,63 + frais fixes 173,28");
+assert.equal(sa.total, 1418.91, "main-d'œuvre 965,63 + frais fixes 173,28 + frais du lieu 280");
+assert.equal(sa.byWorker.get("W-1").fixed, 23.28);
+assert.equal(sa.byWorker.get("W-2").fixed, 150);
+assert.equal(r.sites.get("S-u").fixed, 15.51);
+assert.equal(r.sites.get("S-b").fixed, 36.21);
+assert.equal(w1.bySite.get("S-b").fixed, 36.21);
+assert.equal(w1.fixedUnallocated, 0);
+assert.equal(r.totals.fixedUnallocated, 0);
+assert.equal([...r.sites.values()].reduce((a, x) => Math.round((a + x.fixed) * 100) / 100, 0), r.totals.fixed, "tout est réparti : la somme des lieux = le total des frais fixes");
 assert.equal(sa.hoursTotal, 4 + 5 + 9.25 + 8);
 assert.equal(r.sites.get("S-b").cost, 42.3);
 assert.equal(r.sites.get("S-u").labour, 152);
@@ -130,7 +142,7 @@ assert.equal(p2.payTotal, 254.38, "un frais non remboursable n'est pas payé à 
 assert.equal(p2.margin, 635.63 - 254.38);
 assert.equal(rp.workers.get("W-3").payMissing, 1);
 assert.equal(rp.sites.get("S-a").pay, 4 * 30 + 5 * 40 + 254.38);
-assert.equal(rp.sites.get("S-a").margin, 965.63 - 574.38);
+assert.equal(rp.sites.get("S-a").margin, 564.53, "facturé sur le lieu 1138,91 (frais fixes compris) − payé 574,38");
 assert.equal(rp.sites.get("S-a").byWorker.get("W-1").pay, 320);
 assert.equal(rp.totals.pay, 1244.38);
 assert.equal(rp.totals.payTotal, 1296.68);
@@ -190,7 +202,9 @@ assert.equal(rc.totals.commission, 210.75);
 assert.equal(rc.totals.fixed, 435.75);
 assert.equal(rc.totals.due, 2589.68);
 assert.equal(rc.totals.labour, r.totals.labour, "la commission ne change pas la main-d'œuvre");
-assert.equal(rc.sites.get("S-a").total, sa.total, "ni le coût des lieux");
+// la commission fait partie des frais fixes répartis : W-1 249,33 → S-a 77,38 ; W-2 186,42 sur S-a → 263,80
+assert.equal(rc.sites.get("S-a").fixed, 263.8);
+assert.equal(rc.sites.get("S-a").total, 1509.43, "965,63 + 263,80 + 280");
 // Commission sur un montant indiqué à la main pour le mois
 const refM = { ...ref, workers: [
   { id: "W-1", name: "Un", fixedDay: 15, fixedMonth: 0, commissionPct: 5, commissionBase: "custom" },
@@ -216,6 +230,8 @@ const m4 = rm.workers.get("W-4");
 assert.equal(m4.commission, 250);
 assert.equal(m4.total, 250);
 assert.equal(m4.hoursTotal, 0);
+assert.equal(m4.fixedUnallocated, 250, "commission sans heures ce mois : rattachée à aucun lieu");
+assert.equal(rm.totals.fixedUnallocated, 250);
 assert.ok(!rm.workers.has("W-5"));
 assert.equal(rm.totals.commission, 750);
 assert.equal(rm.totals.commissionMissing, 1);

@@ -86,7 +86,9 @@ check("kpi : total à facturer, à payer, marge", (await text("#kpi-due")) === e
 check("pas d'alerte tarif payé", (await page.$eval("#pay-alert", (el) => el.hidden)) && (await text("#kpi-pay-sub")) === "");
 // d'où vient la marge : un clic sur la tuile ouvre le calcul du mois
 // facturé : main-d'œuvre 12 472 + frais fixes 405 + remboursements 62,40 ; payé : salaires 7736 + 62,40 ; marge 5141
-// par lieu : Alpha 6504 − (64 h × 28 + 10 h × 35 + 72 h × 26 = 4014) = 2490 ; Beta 5816 − 3622 = 2194 ; Usine 152 − 100 = 52 ; + 405 non répartis = 5141
+// par lieu, frais fixes répartis au prorata des heures de chaque ouvrier : ex1 165 € sur 82 h → Alpha 74 h = 148,90, Beta 4 h = 8,05, Usine 4 h = 8,05 ;
+// ex2 150 € sur Alpha seul ; ex4 90 € sur Beta seul. Alpha : 6504 + 298,90 − (64 h × 28 + 10 h × 35 + 72 h × 26 = 4014) = 2788,90 ;
+// Beta : 5816 + 98,05 − 3622 = 2292,05 ; Usine : 152 + 8,05 − 100 = 60,05 ; total 5141, plus rien « non réparti »
 const alphaId = await page.evaluate(() => window.pointage.ref.sites.find((x) => x.name.startsWith("Chantier Alpha")).id);
 await page.click("#kpi-margin-tile"); await page.waitForSelector("#margin-dialog");
 // la fenêtre s'ouvre en haut, titre visible (le focus sur « Fermer », en pied, ne doit pas la faire défiler)
@@ -98,16 +100,20 @@ check("marge : le calcul du mois", (await text("#margin-total")) === eur(5141) &
 const firstWorker = await text("#margin-workers tbody tr");
 check("marge : par ouvrier, le plus rentable d'abord, avec la marge par heure", firstWorker.includes("Ouvrier exemple 1") && firstWorker.includes(eur(1643)) && firstWorker.includes(eur(20.04))
   && (await text("#margin-workers tbody tr:last-child")).includes(eur(900)), firstWorker);
-check("marge : par lieu, avec ce qui n'est pas réparti", (await text(`#margin-sites tr[data-id="${alphaId}"]`)).includes(eur(2490)) && (await text("#margin-unallocated-fixed")).includes(eur(405))
+const alphaRow = await text(`#margin-sites tr[data-id="${alphaId}"]`);
+check("marge : par lieu, frais fixes répartis au prorata des heures", alphaRow.includes(eur(6802.9)) && alphaRow.includes(eur(298.9)) && alphaRow.includes(eur(2788.9))
+  && (await text("#margin-sites")).includes(eur(2292.05)) && (await text("#margin-sites")).includes(eur(60.05)) && (await page.$("#margin-unallocated-fixed")) === null
   && (await page.$("#margin-unallocated-topup")) === null && (await text("#margin-sites-total")) === eur(5141), await text("#margin-sites"));
+const fixedBySite = await page.evaluate(() => { const a = window.pointage; let t = 0; for (const s of a.summary.sites.values()) t += s.fixed; return [Math.round(t * 100) / 100, a.summary.totals.fixed, a.summary.totals.fixedUnallocated]; });
+check("frais fixes : la somme des parts des lieux = le total (405 €)", fixedBySite[0] === 405 && fixedBySite[1] === 405 && fixedBySite[2] === 0, JSON.stringify(fixedBySite));
 await shot("01e-marge"); await noLeak("marge du mois");
-// détail d'un ouvrier : 3832 + 165 de forfaits + 62,40 − 2354 − 62,40 = 1643 ; Alpha 3480 − 2142 = 1338, Beta 200 − 112 = 88, Usine 152 − 100 = 52, + 165 non répartis
+// détail d'un ouvrier : 3832 + 165 de forfaits + 62,40 − 2354 − 62,40 = 1643 ; Alpha 3480 + 148,90 − 2142 = 1486,90, Beta 200 + 8,05 − 112 = 96,05, Usine 152 + 8,05 − 100 = 60,05
 await page.evaluate(() => { document.querySelector(".modal-back").scrollTop = 300; });
 await page.click(`#margin-workers tr[data-id="${w1.id}"]`); await sleep(120);
 check("marge : le détail d'un ouvrier s'affiche depuis le haut", (await page.evaluate(() => document.querySelector(".modal-back").scrollTop)) === 0);
 const calcOne = await text("#margin-calc");
 check("marge : détail d'un ouvrier", (await text("#margin-total")) === eur(1643) && calcOne.includes("+ " + eur(3832)) && calcOne.includes("+ " + eur(165)) && calcOne.includes("− " + eur(2354))
-  && (await text("#margin-sites")).includes(eur(1338)) && (await text("#margin-sites")).includes(eur(88)) && (await text("#margin-sites-total")) === eur(1643), calcOne);
+  && (await text("#margin-sites")).includes(eur(1486.9)) && (await text("#margin-sites")).includes(eur(96.05)) && (await text("#margin-sites")).includes(eur(60.05)) && (await text("#margin-sites-total")) === eur(1643), calcOne);
 await shot("01f-marge-ouvrier"); await noLeak("marge d'un ouvrier");
 await page.click("#margin-back"); await sleep(100);
 check("marge : retour au mois entier", (await text("#margin-total")) === eur(5141) && (await page.$("#margin-workers")) !== null);
@@ -389,10 +395,20 @@ check("relevé : commission retirée", (await page.$("#st-commission")) === null
 await shot("08-releve-ouvrier"); await noLeak("relevé ouvrier");
 await page.click("#st-back"); await page.click("#st-lieux"); await page.waitForSelector("#st-sites");
 const siteTotal = await page.evaluate(() => { const a = window.pointage; let t = 0; for (const s of a.summary.sites.values()) t += s.total; return Math.round(t * 100) / 100; });
-// coût des lieux = main-d'œuvre + frais liés à un lieu (62,40 + 250) ; le parking n'est lié à aucun lieu
-const labourAll = await page.evaluate(() => window.pointage.summary.totals.labour);
+// coût des lieux = main-d'œuvre + frais fixes des ouvriers (répartis au prorata des heures) + frais liés à un lieu (62,40 + 250) ; le parking n'est lié à aucun lieu
+const labourAll = await page.evaluate(() => { const t = window.pointage.summary.totals; return Math.round((t.labour + t.fixed - t.fixedUnallocated) * 100) / 100; });
 check("coût des lieux", Math.abs(siteTotal - (labourAll + 312.4)) < 0.005, `${siteTotal} vs ${labourAll + 312.4}`);
+check("relevés par lieu : colonne des frais fixes, total = frais fixes du mois", (await text("#st-sites thead")).includes("Frais fixes")
+  && (await text("#st-sites-fixed")) === eur(await page.evaluate(() => { const t = window.pointage.summary.totals; return Math.round((t.fixed - t.fixedUnallocated) * 100) / 100; })), await text("#st-sites tfoot"));
 await shot("09-releves-lieux"); await noLeak("relevés lieux");
+// détail d'un lieu : sa part des frais fixes, ouvrier par ouvrier
+await page.click(`#st-sites tr[data-id="${alphaId}"]`); await page.waitForSelector("#st-site-workers");
+const alphaFixed = await page.evaluate((id) => { const s = window.pointage.summary.sites.get(id); return { fixed: s.fixed, total: s.total, sum: Math.round([...s.byWorker.values()].reduce((a, v) => a + v.fixed, 0) * 100) / 100, labour: s.labour, cost: s.cost }; }, alphaId);
+check("relevé d'un lieu : frais fixes au prorata, détaillés par ouvrier", alphaFixed.fixed > 0 && alphaFixed.sum === alphaFixed.fixed && (await text("#st-site-fixed")) === eur(alphaFixed.fixed)
+  && (await text("#st-site-workers thead")).includes("Frais fixes") && (await text("#st-site-workers tfoot")).includes(eur(alphaFixed.fixed))
+  && Math.abs(alphaFixed.total - (alphaFixed.labour + alphaFixed.fixed + alphaFixed.cost)) < 0.005, JSON.stringify(alphaFixed));
+await shot("09b-releve-lieu"); await noLeak("relevé d'un lieu");
+await page.click("#st-back"); await page.waitForSelector("#st-sites");
 
 // Aucun jour férié par défaut : ils s'ajoutent d'un clic dans les paramètres
 await page.click("#tab-parametres"); await page.click("#set-feries"); await page.waitForSelector("#add-legal");

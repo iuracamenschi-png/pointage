@@ -72,7 +72,7 @@ export function openSiteSheet(app, siteId, opts = {}) {
     if (modal) modal.box.querySelector(".modal-head h2").textContent = site.name;
     const s = app.summary.sites.get(siteId);
     if (!s) { fill(monthLine, T`${app.monthLabel()} : aucune heure ni frais sur ce lieu.`); return; }
-    fill(monthLine, T`${app.monthLabel()} : ${fmtNum(s.hoursTotal)} h · main-d'œuvre ${fmtEur(s.labour)} · frais et matériel ${fmtEur(s.cost)} · `,
+    fill(monthLine, T`${app.monthLabel()} : ${fmtNum(s.hoursTotal)} h · main-d'œuvre ${fmtEur(s.labour)} · frais fixes ${fmtEur(s.fixed)} · frais et matériel ${fmtEur(s.cost)} · `,
       h("strong", { id: "ss-total" }, "coût total " + fmtEur(s.total)));
   }
 

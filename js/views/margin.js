@@ -70,17 +70,17 @@ export function openMarginDialog(app, workerId = null) {
 
       siteIds.length ? h("section", { class: "sheet-section" }, h("h3", null, "Par lieu"),
         h("div", { class: "table-scroll" }, h("table", { class: "list compact", id: "margin-sites" },
-          h("thead", null, h("tr", null, h("th", null, "Lieu"), h("th", { class: "num opt" }, "Heures"), h("th", { class: "num" }, "Main-d'œuvre facturée"),
+          h("thead", null, h("tr", null, h("th", null, "Lieu"), h("th", { class: "num opt" }, "Heures"), h("th", { class: "num" }, "Facturé"), h("th", { class: "num opt" }, "dont frais fixes"),
             h("th", { class: "num" }, "Payé à l'heure"), h("th", { class: "num" }, "Marge"), h("th", { class: "num opt" }, "Par heure"))),
           h("tbody", null,
             siteIds.map((id) => { const s = sum.sites.get(id); return h("tr", { dataset: { id } }, h("th", { scope: "row" }, app.siteName(id)), h("td", { class: "num opt" }, fmtNum(s.hoursTotal)),
-              h("td", { class: "num" }, fmtEur(s.labour)), h("td", { class: "num" }, fmtEur(s.pay)), money(s.margin), h("td", { class: "num opt" }, perHour(s.margin, s.hoursTotal))); }),
-            t.labourUnallocated ? h("tr", { id: "margin-unallocated-forfait" }, h("th", { scope: "row", class: "wrap" }, "Forfait facturé sans heures ce mois (non réparti par lieu)"), h("td", { class: "opt" }, ""), h("td", { class: "num" }, fmtEur(t.labourUnallocated)), h("td", null, ""), money(t.labourUnallocated), h("td", { class: "opt" }, "")) : null,
-            t.fixed ? h("tr", { id: "margin-unallocated-fixed" }, h("th", { scope: "row", class: "wrap" }, "Frais fixes et commission facturés (non répartis par lieu)"), h("td", { class: "opt" }, ""), h("td", null, ""), h("td", null, ""), money(t.fixed), h("td", { class: "opt" }, "")) : null,
-            topUp ? h("tr", { id: "margin-unallocated-topup" }, h("th", { scope: "row", class: "wrap" }, "Complément payé pour atteindre les fixes mensuels (non réparti par lieu)"), h("td", { class: "opt" }, ""), h("td", null, ""), h("td", null, ""), money(-topUp), h("td", { class: "opt" }, "")) : null),
+              h("td", { class: "num" }, fmtEur(s.billed)), h("td", { class: "num opt" }, fmtEur(s.fixed)), h("td", { class: "num" }, fmtEur(s.pay)), money(s.margin), h("td", { class: "num opt" }, perHour(s.margin, s.hoursTotal))); }),
+            t.labourUnallocated ? h("tr", { id: "margin-unallocated-forfait" }, h("th", { scope: "row", class: "wrap" }, "Forfait facturé sans heures ce mois (non réparti par lieu)"), h("td", { class: "opt" }, ""), h("td", { class: "num" }, fmtEur(t.labourUnallocated)), h("td", { class: "opt" }, ""), h("td", null, ""), money(t.labourUnallocated), h("td", { class: "opt" }, "")) : null,
+            t.fixedUnallocated ? h("tr", { id: "margin-unallocated-fixed" }, h("th", { scope: "row", class: "wrap" }, "Frais fixes d'ouvriers sans heures ce mois (non répartis par lieu)"), h("td", { class: "opt" }, ""), h("td", { class: "num" }, fmtEur(t.fixedUnallocated)), h("td", { class: "num opt" }, fmtEur(t.fixedUnallocated)), h("td", null, ""), money(t.fixedUnallocated), h("td", { class: "opt" }, "")) : null,
+            topUp ? h("tr", { id: "margin-unallocated-topup" }, h("th", { scope: "row", class: "wrap" }, "Complément payé pour atteindre les fixes mensuels (non réparti par lieu)"), h("td", { class: "opt" }, ""), h("td", null, ""), h("td", { class: "opt" }, ""), h("td", null, ""), money(-topUp), h("td", { class: "opt" }, "")) : null),
           h("tfoot", null, h("tr", { class: "total" }, h("th", { scope: "row" }, "Total"), h("td", { class: "num opt" }, fmtNum(siteHours)),
-            h("td", { class: "num" }, fmtEur(t.labour)), h("td", { class: "num" }, fmtEur(r2(t.pay - topUp))), h("td", { class: "num" + (t.margin < 0 ? " neg" : ""), id: "margin-sites-total" }, fmtEur(t.margin)), h("td", { class: "opt" }, ""))))),
-        h("p", { class: "muted hint" }, "Marge d'un lieu = main-d'œuvre facturée sur ce lieu − ce qui est payé à l'heure pour ces mêmes heures.",
+            h("td", { class: "num" }, fmtEur(r2(t.labour + t.fixed))), h("td", { class: "num opt" }, fmtEur(t.fixed)), h("td", { class: "num" }, fmtEur(r2(t.pay - topUp))), h("td", { class: "num" + (t.margin < 0 ? " neg" : ""), id: "margin-sites-total" }, fmtEur(t.margin)), h("td", { class: "opt" }, ""))))),
+        h("p", { class: "muted hint" }, "Marge d'un lieu = ce qui est facturé sur ce lieu (main-d'œuvre + part des frais fixes) − ce qui est payé à l'heure pour ces mêmes heures. Les frais fixes d'un ouvrier sont répartis sur ses lieux au prorata de ses heures.",
           hasForfait ? " Un forfait facturé est réparti sur les lieux au prorata des heures de l'ouvrier." : null)) : null,
     ];
   }
@@ -88,7 +88,8 @@ export function openMarginDialog(app, workerId = null) {
   // ---------------------------------------------------------------- un ouvrier
   function worker(id) {
     const w = sum.workers.get(id);
-    const sites = [...w.bySite].sort((a, b) => (b[1].amount - b[1].pay) - (a[1].amount - a[1].pay));
+    const siteMargin = (v) => r2(v.amount + (v.fixed || 0) - v.pay);
+    const sites = [...w.bySite].sort((a, b) => siteMargin(b[1]) - siteMargin(a[1]));
     const topUp = r2(w.pay - w.payHourly);
     return [
       h("div", { class: "actions-bar" }, h("button", { type: "button", class: "btn small", id: "margin-back", onclick: () => show(null) }, "‹ Toute la marge du mois")),
@@ -116,15 +117,14 @@ export function openMarginDialog(app, workerId = null) {
 
       sites.length ? h("section", { class: "sheet-section" }, h("h3", null, "Par lieu"),
         h("div", { class: "table-scroll" }, h("table", { class: "list compact", id: "margin-sites" },
-          h("thead", null, h("tr", null, h("th", null, "Lieu"), h("th", { class: "num opt" }, "Heures"), h("th", { class: "num" }, "Main-d'œuvre facturée"),
+          h("thead", null, h("tr", null, h("th", null, "Lieu"), h("th", { class: "num opt" }, "Heures"), h("th", { class: "num" }, "Facturé"), h("th", { class: "num opt" }, "dont frais fixes"),
             h("th", { class: "num" }, "Payé à l'heure"), h("th", { class: "num" }, "Marge"), h("th", { class: "num opt" }, "Par heure"))),
           h("tbody", null,
-            sites.map(([siteId, v]) => { const m = r2(v.amount - v.pay); return h("tr", null, h("th", { scope: "row" }, app.siteName(siteId)), h("td", { class: "num opt" }, fmtNum(v.hours)),
-              h("td", { class: "num" }, fmtEur(v.amount)), h("td", { class: "num" }, fmtEur(v.pay)), money(m), h("td", { class: "num opt" }, perHour(m, v.hours))); }),
-            w.fixed ? h("tr", null, h("th", { scope: "row", class: "wrap" }, "Frais fixes et commission facturés (non répartis par lieu)"), h("td", { class: "opt" }, ""), h("td", null, ""), h("td", null, ""), money(w.fixed), h("td", { class: "opt" }, "")) : null,
-            topUp ? h("tr", null, h("th", { scope: "row", class: "wrap" }, "Complément payé pour atteindre le fixe mensuel (non réparti par lieu)"), h("td", { class: "opt" }, ""), h("td", null, ""), h("td", null, ""), money(-topUp), h("td", { class: "opt" }, "")) : null),
+            sites.map(([siteId, v]) => { const m = siteMargin(v); return h("tr", null, h("th", { scope: "row" }, app.siteName(siteId)), h("td", { class: "num opt" }, fmtNum(v.hours)),
+              h("td", { class: "num" }, fmtEur(r2(v.amount + (v.fixed || 0)))), h("td", { class: "num opt" }, fmtEur(v.fixed || 0)), h("td", { class: "num" }, fmtEur(v.pay)), money(m), h("td", { class: "num opt" }, perHour(m, v.hours))); }),
+            topUp ? h("tr", null, h("th", { scope: "row", class: "wrap" }, "Complément payé pour atteindre le fixe mensuel (non réparti par lieu)"), h("td", { class: "opt" }, ""), h("td", null, ""), h("td", { class: "opt" }, ""), h("td", null, ""), money(-topUp), h("td", { class: "opt" }, "")) : null),
           h("tfoot", null, h("tr", { class: "total" }, h("th", { scope: "row" }, "Total"), h("td", { class: "num opt" }, fmtNum(w.hoursTotal)),
-            h("td", { class: "num" }, fmtEur(w.labour)), h("td", { class: "num" }, fmtEur(w.payHourly)), h("td", { class: "num" + (w.margin < 0 ? " neg" : ""), id: "margin-sites-total" }, fmtEur(w.margin)), h("td", { class: "opt" }, ""))))),
+            h("td", { class: "num" }, fmtEur(r2(w.labour + w.fixed))), h("td", { class: "num opt" }, fmtEur(w.fixed)), h("td", { class: "num" }, fmtEur(w.payHourly)), h("td", { class: "num" + (w.margin < 0 ? " neg" : ""), id: "margin-sites-total" }, fmtEur(w.margin)), h("td", { class: "opt" }, ""))))),
         h("p", { class: "muted hint" }, tr("Pour changer un tarif, ouvrez la fiche de l'ouvrier : « Tarif facturé au client » ou « Ce que je paie à l'ouvrier »."))) : null,
     ];
   }

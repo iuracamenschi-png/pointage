@@ -381,4 +381,14 @@ export const RU = {
   "Forfait facturé du mois (heures au tarif facturé : {})": "Фиксированный счёт за месяц (часы по ставке для клиента: {0})",
   "Montant facturé indiqué pour ce mois, à la place du forfait": "Сумма по счёту, указанная за этот месяц, вместо фиксированного счёта",
   "Heures au tarif facturé, au-dessus du forfait de {}": "Часы по ставке для клиента, больше фиксированного счёта {0}",
+  // ------------------------------------------------------------ frais fixes répartis par lieu
+  "Coût d'un lieu = main-d'œuvre sur ce lieu + part des frais fixes des ouvriers + frais liés au lieu. Les frais fixes d'un ouvrier (forfaits et commission) sont répartis sur ses lieux au prorata de ses heures du mois.":
+    "Затраты объекта = оплата труда на этом объекте + доля фиксированных выплат рабочих + расходы объекта. Фиксированные выплаты рабочего (выплаты и комиссия) делятся по его объектам пропорционально его часам за месяц.",
+  "{} de frais fixes ne sont rattachés à aucun lieu : l'ouvrier n'a pas d'heures ce mois-ci.": "{0} фиксированных выплат не привязаны ни к одному объекту: у рабочего нет часов в этом месяце.",
+  "au prorata des heures": "пропорционально часам", "Main-d'œuvre et frais fixes par ouvrier": "Оплата труда и фиксированные выплаты по рабочим",
+  "dont frais fixes": "из них фикс. выплаты",
+  "{} : {} h · main-d'œuvre {} · frais fixes {} · frais et matériel {} · ": "{0}: {1} ч · оплата труда {2} · фиксированные выплаты {3} · расходы и материалы {4} · ",
+  "Frais fixes d'ouvriers sans heures ce mois (non répartis par lieu)": "Фиксированные выплаты рабочих без часов в этом месяце (не делятся по объектам)",
+  "Marge d'un lieu = ce qui est facturé sur ce lieu (main-d'œuvre + part des frais fixes) − ce qui est payé à l'heure pour ces mêmes heures. Les frais fixes d'un ouvrier sont répartis sur ses lieux au prorata de ses heures.":
+    "Маржа объекта = сумма по счёту на этом объекте (оплата труда + доля фиксированных выплат) − почасовая оплата за те же часы. Фиксированные выплаты рабочего делятся по его объектам пропорционально его часам.",
 };

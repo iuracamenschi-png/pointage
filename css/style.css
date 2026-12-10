@@ -398,7 +398,8 @@ table.sheet-table { width: 100%; }
   #st-workers th:nth-child(n+2):nth-child(-n+5), #st-workers td:nth-child(n+2):nth-child(-n+5),
   #st-workers th:nth-child(n+7):nth-child(-n+9), #st-workers td:nth-child(n+7):nth-child(-n+9),
   #st-sites th:nth-child(2), #st-sites td:nth-child(2), #st-sites th:nth-child(3), #st-sites td:nth-child(3),
-  #st-sites th:nth-child(5), #st-sites td:nth-child(5), #st-sites th:nth-child(6), #st-sites td:nth-child(6) { display: none; }
+  #st-sites th:nth-child(5), #st-sites td:nth-child(5), #st-sites th:nth-child(6), #st-sites td:nth-child(6),
+  #st-sites th:nth-child(7), #st-sites td:nth-child(7) { display: none; }
   #st-workers tbody th, #st-sites tbody th { white-space: normal; }
   /* D'où vient la marge : nom, facturé, payé, marge ; heures et marge par heure masquées pour tout voir sans défiler */
   .margin-view .opt { display: none; }
