@@ -64,7 +64,7 @@ const store = new SupaStore(fakeClient());
 
 // 1. Un visiteur non connecté (rôle anon) n'a accès à rien.
 await db.exec("set role anon");
-for (const t of ["workers", "entries", "expenses", "rates", "pay_rates", "plan", "commission_bases"]) await assert.rejects(db.query(`select * from public.${t}`), /permission denied/);
+for (const t of ["workers", "entries", "expenses", "rates", "pay_rates", "plan", "commission_bases", "bill_fixed_months"]) await assert.rejects(db.query(`select * from public.${t}`), /permission denied/);
 await assert.rejects(db.query("insert into public.workers (name) values ('x')"), /permission denied/);
 ok("rôle anon : lecture et écriture refusées");
 // 1 bis. Connecté mais absent de la liste « acces » : rien à lire, rien à écrire.
@@ -160,14 +160,32 @@ assert.equal((await store.loadRange(e0.date, e0.date)).entries.filter((e) => e.w
 ok("suppression d'un ouvrier sans heures et d'une ligne d'heures");
 
 // 6 ter. Commission : enregistrée et relue ; valeur par défaut pour un ouvrier créé sans elle ; hors limites refusé
-const wC = { id: crypto.randomUUID(), name: "Avec commission", role: null, fixedDay: 0, fixedMonth: 0, commissionPct: 7.5, commissionBase: "labour", payFixedMonth: 3700, active: true };
+const wC = { id: crypto.randomUUID(), name: "Avec commission", role: null, fixedDay: 0, fixedMonth: 0, commissionPct: 7.5, commissionBase: "labour", payFixedMonth: 3700,
+  billFixedMonth: 3700, billFixedFrom: "2026-11-01", noPay: true, active: true };
 await store.upsert("workers", wC);
 const wD = { id: crypto.randomUUID(), name: "Sans commission", role: null, fixedDay: 0, fixedMonth: 0, active: true };
 await store.upsert("workers", wD);
 ref = await store.loadRef();
 assert.deepEqual(ref.workers.find((x) => x.id === wC.id), wC);
-assert.deepEqual(ref.workers.find((x) => x.id === wD.id), { ...wD, commissionPct: 0, commissionBase: "total", payFixedMonth: 0 });
+assert.deepEqual(ref.workers.find((x) => x.id === wD.id), { ...wD, commissionPct: 0, commissionBase: "total", payFixedMonth: 0, billFixedMonth: 0, billFixedFrom: null, noPay: false });
 await assert.rejects(store.upsert("workers", { ...wC, payFixedMonth: -1 }), /check/i);
+await assert.rejects(store.upsert("workers", { ...wC, billFixedMonth: -1 }), /check/i);
+// forfait facturé : mois de départ retiré puis remis ; montant indiqué pour un mois, remplacé, borné, protégé
+await store.upsert("workers", { ...wC, billFixedFrom: null });
+assert.equal((await store.loadRef()).workers.find((x) => x.id === wC.id).billFixedFrom, null);
+await store.upsert("workers", wC);
+await store.upsert("billMonths", { workerId: wC.id, month: "2027-03-01", amount: 4200 });
+await store.upsert("billMonths", { workerId: wC.id, month: "2027-04-01", amount: 0 });
+await store.upsert("billMonths", { workerId: wC.id, month: "2027-03-01", amount: 3900.5 });   // le même mois : remplacé, pas doublé
+assert.deepEqual((await store.loadRange("2027-03-01", "2027-03-31")).billMonths, [{ workerId: wC.id, month: "2027-03-01", amount: 3900.5 }]);
+assert.deepEqual((await store.loadRange("2027-04-01", "2027-04-30")).billMonths, [{ workerId: wC.id, month: "2027-04-01", amount: 0 }], "0 est un montant : rien de facturé ce mois-là");
+await assert.rejects(store.upsert("billMonths", { workerId: wC.id, month: "2027-05-01", amount: -5 }), /check/i);
+await as("intrus@exemple.be");
+assert.equal((await store.loadRange("2027-03-01", "2027-04-30")).billMonths.length, 0);
+await assert.rejects(store.upsert("billMonths", { workerId: wC.id, month: "2027-06-01", amount: 1 }), /Accès refusé/);
+await as("autorise@exemple.be");
+await store.remove("billMonths", { workerId: wC.id, month: "2027-04-01" });
+assert.equal((await store.loadRange("2027-04-01", "2027-04-30")).billMonths.length, 0);
 await assert.rejects(store.upsert("workers", { ...wC, commissionPct: 150 }), /check/i);
 await assert.rejects(store.upsert("workers", { ...wC, commissionPct: -1 }), /check/i);
 await assert.rejects(store.upsert("workers", { ...wC, commissionBase: "autre" }), /check/i);
@@ -187,7 +205,9 @@ await store.remove("bases", { workerId: wC.id, month: "2027-04-01" });
 assert.equal((await store.loadRange("2027-04-01", "2027-04-30")).bases.length, 0);
 await store.remove("workers", wC); await store.remove("workers", wD);
 assert.equal((await store.loadRange("2027-03-01", "2027-03-31")).bases.length, 0);
+assert.equal((await store.loadRange("2027-03-01", "2027-03-31")).billMonths.length, 0, "le montant du mois part avec l'ouvrier");
 ok("commission : enregistrée, 0 % par défaut, hors limites refusé ; montant du mois remplacé, protégé, parti avec l'ouvrier");
+ok("forfait facturé, mois de départ et patron : enregistrés ; montant du mois remplacé, protégé, parti avec l'ouvrier");
 
 // 6 bis. Planning du mois : un chantier s'y inscrit sans ouvrier ; pas de doublon ; réservé aux comptes autorisés
 const siteP = { id: crypto.randomUUID(), name: "Chantier planifié", client: null, typeId: ref.types[0].id, active: true };

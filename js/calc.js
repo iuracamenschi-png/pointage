@@ -43,6 +43,25 @@ export function percentOf(amount, pct) {
 }
 const num = (v) => (v === null || v === undefined || v === "" ? 0 : Number(v) || 0);
 
+/**
+ * Répartit un montant sur des lignes au prorata de leurs heures, au centime près :
+ * la somme des parts est exactement le montant (arrondi cumulé, calcul en entiers).
+ */
+export function prorate(total, hoursList) {
+  const cents = Math.round(num(total) * 100);
+  const units = hoursList.map((x) => Math.max(0, Math.round(num(x) * 100)));
+  const all = units.reduce((a, b) => a + b, 0);
+  if (!(all > 0)) return hoursList.map(() => 0);
+  let cum = 0, done = 0;
+  return units.map((u) => { cum += u; const upTo = Math.round((cents * cum) / all); const part = upTo - done; done = upTo; return part / 100; });
+}
+
+/** Le forfait facturé d'un ouvrier est-il dû d'office ce mois-là, même sans heures ? (mois = "AAAA-MM") */
+export function billedByDefault(def, month) {
+  if (!def || !(num(def.billFixedMonth) > 0) || !month || !def.billFixedFrom || def.active === false) return false;
+  return String(month).slice(0, 7) >= String(def.billFixedFrom).slice(0, 7);
+}
+
 export function makeContext(ref) {
   return {
     sites: new Map(ref.sites.map((s) => [s.id, s])),
@@ -108,13 +127,24 @@ const emptyHours = () => ({ weekday: 0, saturday: 0, sunday: 0, holiday: 0 });
  * indiqué à la main pour le mois (« bases » : une ligne par ouvrier et par mois), selon sa fiche.
  * Un frais « à rembourser » s'ajoute au total à facturer et à ce qui est payé à l'ouvrier ; tout frais lié à un lieu
  * s'ajoute au coût de ce lieu.
+ *
+ * Forfait facturé (billFixedMonth) : l'ouvrier est facturé ce montant par mois à la place de ses heures × tarif.
+ * - dû dès un jour travaillé ; et d'office, même sans heures, à partir du mois billFixedFrom tant qu'il est actif ;
+ * - si ses heures au tarif facturé dépassent le forfait, ce sont elles qui sont facturées (billMode "over") ;
+ * - un montant indiqué à la main pour le mois (period.billMonths) remplace tout (billMode "forced") ;
+ * - le forfait (ou le montant du mois) est réparti sur ses lignes au prorata des heures : c'est la part de chaque lieu.
+ * Ouvrier sans salaire (noPay, le patron) : rien à lui payer, ce qu'il facture va entièrement dans la marge.
+ *
+ * period = { month: "AAAA-MM" du mois résumé, billMonths: [{ workerId, amount }] pour ce mois }.
  */
-export function summarize(ctx, entries, expenses, bases = []) {
+export function summarize(ctx, entries, expenses, bases = [], period = {}) {
+  const month = period.month ? String(period.month).slice(0, 7) : null;
   const workers = new Map();
   const sites = new Map();
   const W = (id) => {
     if (!workers.has(id)) {
-      workers.set(id, { hours: emptyHours(), hoursTotal: 0, labour: 0, byType: new Map(), bySite: new Map(),
+      workers.set(id, { hours: emptyHours(), hoursTotal: 0, labour: 0, labourHourly: 0, billFixed: 0, billExtra: 0, billMode: "hourly", labourUnallocated: 0, noPay: false,
+        byType: new Map(), bySite: new Map(),
         days: new Set(), missing: 0, lines: [], fixedDay: 0, fixedMonth: 0, commissionPct: 0, commissionBase: "total", commissionOn: 0, commission: 0, commissionMissing: false,
         fixed: 0, refunds: [], refund: 0, total: 0, pay: 0, payHourly: 0, payFixed: 0, payExtra: 0, payMissing: 0, payTotal: 0, margin: 0 });
     }
@@ -149,16 +179,11 @@ export function summarize(ctx, entries, expenses, bases = []) {
     if (p.source === "none") w.missing += 1;
     w.pay = add(w.pay, paid);
     if (q.source === "none") w.payMissing += 1;
-    bump(w.byType, site ? site.typeId : "?", hours, p.amount, paid);
-    bump(w.bySite, e.siteId, hours, p.amount, paid);
-    w.lines.push({ date: e.date, siteId: e.siteId, hours, type: p.type, rate: p.rate, source: p.source, amount: p.amount,
+    w.lines.push({ date: e.date, siteId: e.siteId, typeId: site ? site.typeId : "?", hours, type: p.type, rate: p.rate, source: p.source, amount: p.amount,
       payRate: q.rate, paySource: q.source, payAmount: paid });
     const s = S(e.siteId);
     s.hours[p.type] = add(s.hours[p.type], hours);
     s.hoursTotal = add(s.hoursTotal, hours);
-    s.labour = add(s.labour, p.amount);
-    s.pay = add(s.pay, paid);
-    bump(s.byWorker, e.workerId, hours, p.amount, paid);
   }
 
   for (const x of expenses) {
@@ -183,11 +208,55 @@ export function summarize(ctx, entries, expenses, bases = []) {
     if (def && def.commissionBase === "custom" && num(def.commissionPct) > 0 && amount > 0) W(id);
   }
 
-  const totals = { hours: emptyHours(), hoursTotal: 0, labour: 0, fixed: 0, commission: 0, commissionMissing: 0, refund: 0, due: 0, siteCost: 0, missing: 0,
+  // Forfait facturé : montant indiqué à la main pour ce mois, et ouvriers facturés d'office même sans heures.
+  const forced = new Map();
+  for (const b of period.billMonths || []) forced.set(b.workerId, num(b.amount));
+  for (const def of ctx.workers.values()) {
+    if (num(def.billFixedMonth) > 0 && (forced.has(def.id) || billedByDefault(def, month))) W(def.id);
+  }
+
+  const lines = new Map();   // ligne chiffrée d'une saisie : "ouvrier|date|lieu"
+  const totals = { hours: emptyHours(), hoursTotal: 0, labour: 0, labourUnallocated: 0, fixed: 0, commission: 0, commissionMissing: 0, refund: 0, due: 0, siteCost: 0, missing: 0,
     pay: 0, payTotal: 0, payMissing: 0, margin: 0 };
   for (const [id, w] of workers) {
     const def = ctx.workers.get(id) || {};
     const n = w.days.size;
+    w.lines.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+    // --- Main-d'œuvre facturée : à l'heure, ou au forfait du mois
+    w.labourHourly = w.labour;
+    const billFixed = num(def.billFixedMonth);
+    if (billFixed > 0) {
+      w.missing = 0;   // au forfait : un tarif vide n'est pas un oubli, ces heures servent à répartir le forfait
+      const isForced = forced.has(id);
+      w.billFixed = isForced ? forced.get(id) : n > 0 || billedByDefault(def, month) ? billFixed : 0;
+      if (isForced || w.billFixed >= w.labourHourly) {
+        w.billMode = isForced ? "forced" : "fixed";
+        w.labour = w.billFixed;
+        const parts = prorate(w.labour, w.lines.map((l) => l.hours));
+        w.lines.forEach((l, i) => { l.amount = parts[i]; l.rate = 0; l.source = "fixed"; });
+        w.labourUnallocated = w.lines.length ? 0 : w.labour;   // sans heures ce mois-là : rattaché à aucun lieu
+      } else {
+        w.billMode = "over";   // les heures au tarif facturé dépassent le forfait : ce sont elles qui sont facturées
+        w.billExtra = add(w.labourHourly, -w.billFixed);
+        for (const l of w.lines) if (l.source === "none") l.source = "free";
+      }
+    }
+    // --- Sans salaire (le patron) : rien à payer, ce qu'il facture va dans la marge
+    w.noPay = !!def.noPay;
+    if (w.noPay) {
+      w.pay = 0; w.payMissing = 0;
+      for (const l of w.lines) { l.payRate = 0; l.paySource = "nopay"; l.payAmount = 0; }
+    }
+    // --- Cumuls par type de lieu et par lieu, à partir des lignes chiffrées
+    for (const l of w.lines) {
+      lines.set(id + "|" + l.date + "|" + l.siteId, l);
+      bump(w.byType, l.typeId, l.hours, l.amount, l.payAmount);
+      bump(w.bySite, l.siteId, l.hours, l.amount, l.payAmount);
+      const s = S(l.siteId);
+      s.labour = add(s.labour, l.amount);
+      s.pay = add(s.pay, l.payAmount);
+      bump(s.byWorker, id, l.hours, l.amount, l.payAmount);
+    }
     w.fixedDay = money(n, num(def.fixedDay));
     w.fixedMonth = n > 0 ? num(def.fixedMonth) : 0;
     const flat = add(w.fixedDay, w.fixedMonth);
@@ -203,16 +272,16 @@ export function summarize(ctx, entries, expenses, bases = []) {
     // Paie : à l'heure, ou fixe mensuel garanti (dû dès un jour travaillé dans le mois). Le plus élevé des deux :
     // si le travail compté à l'heure dépasse le fixe, la différence (payExtra) est payée en plus.
     w.payHourly = w.pay;
-    w.payFixed = n > 0 ? num(def.payFixedMonth) : 0;
+    w.payFixed = n > 0 && !w.noPay ? num(def.payFixedMonth) : 0;
     if (num(def.payFixedMonth) > 0) w.payMissing = 0;   // pas payé à l'heure : un tarif vide n'est pas un oubli
     w.payExtra = w.payFixed > 0 && w.payHourly > w.payFixed ? add(w.payHourly, -w.payFixed) : 0;
     w.pay = Math.max(w.payHourly, w.payFixed);
     w.payTotal = add(w.pay, w.refund);
     w.margin = add(w.total, -w.payTotal);
-    w.lines.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
     for (const t of DAY_TYPES) totals.hours[t] = add(totals.hours[t], w.hours[t]);
     totals.hoursTotal = add(totals.hoursTotal, w.hoursTotal);
     totals.labour = add(totals.labour, w.labour);
+    totals.labourUnallocated = add(totals.labourUnallocated, w.labourUnallocated);
     totals.fixed = add(totals.fixed, w.fixed);
     totals.commission = add(totals.commission, w.commission);
     totals.refund = add(totals.refund, w.refund);
@@ -228,7 +297,7 @@ export function summarize(ctx, entries, expenses, bases = []) {
     s.total = add(s.labour, s.cost);
     totals.siteCost = add(totals.siteCost, s.cost);
   }
-  return { workers, sites, totals };
+  return { workers, sites, totals, lines };
 }
 
 /** Jours fériés légaux belges d'une année : [{ day, label }]. */

@@ -1,6 +1,6 @@
 // Paramètres : ouvriers, lieux, tarifs, jours fériés, données.
 import { T, tr, locale } from "../i18n.js";
-import { DAY_LABELS, DAY_TYPES, belgianHolidays, priceEntry } from "../calc.js";
+import { DAY_LABELS, DAY_TYPES, belgianHolidays } from "../calc.js";
 import { h, fill, fmtEur, fmtNum, fmtDate, fmtField, readMoney, toast, select, byName, exportText, toCsv, framed, openModal } from "../ui.js";
 import { uuid } from "../store.js";
 import { openWorkerSheet } from "./worker.js";
@@ -34,9 +34,11 @@ export function renderSettings(app, root) {
     const open = (id) => openWorkerSheet(app, id);
     const rows = list.map((w) => {
       const weekday = types.map((t) => ({ t, r: app.ctx.rates.get(w.id + "|" + t.id) }));
-      const noRate = weekday.every((x) => !(x.r && x.r.weekday > 0));
+      const noRate = !(w.billFixedMonth > 0) && weekday.every((x) => !(x.r && x.r.weekday > 0));   // au forfait : pas besoin de tarif
       const fixed = [w.fixedDay > 0 ? T`${fmtEur(w.fixedDay)} / jour` : null, w.fixedMonth > 0 ? T`${fmtEur(w.fixedMonth)} / mois` : null,
-        w.commissionPct > 0 ? T`commission ${fmtNum(w.commissionPct)} %` : null].filter(Boolean).join(" · ");
+        w.commissionPct > 0 ? T`commission ${fmtNum(w.commissionPct)} %` : null,
+        w.billFixedMonth > 0 ? T`forfait facturé ${fmtEur(w.billFixedMonth)} par mois` : null,
+        w.noPay ? tr("patron, sans salaire") : null].filter(Boolean).join(" · ");
       return h("tr", { tabindex: "0", dataset: { id: w.id }, class: w.active === false ? "inactive" : "",
         onclick: () => open(w.id), onkeydown: (e) => { if (e.key === "Enter") open(w.id); } },
       h("th", { scope: "row" }, h("span", { class: "name-link" }, w.name), noRate ? h("span", { class: "chip warn" }, "Tarifs à renseigner") : null),
@@ -387,8 +389,8 @@ export function renderSettings(app, root) {
     const demo = app.store.mode === "demo";
     const monthCsv = () => toCsv([["Date", "Ouvrier", "Lieu", "Type de lieu", "Type de jour", "Heures", "Tarif", "Montant", "Note"],
       ...[...app.entries].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0)).map((e) => {
-        const p = priceEntry(app.ctx, e); const s = app.ctx.sites.get(e.siteId);
-        return [fmtDate(e.date), app.workerName(e.workerId), app.siteName(e.siteId), s ? app.typeName(s.typeId) : "", DAY_LABELS[p.type], Number(e.hours), p.rate, p.amount, e.note || ""];
+        const p = app.priced(e); const s = app.ctx.sites.get(e.siteId);
+        return [fmtDate(e.date), app.workerName(e.workerId), app.siteName(e.siteId), s ? app.typeName(s.typeId) : "", DAY_LABELS[p.type], Number(e.hours), p.source === "fixed" ? "forfait" : p.rate, p.amount, e.note || ""];
       })]);
     const expCsv = () => toCsv([["Date", "Ouvrier", "Lieu", "Catégorie", "Description", "Montant", "À rembourser"],
       ...[...app.expenses].sort((a, b) => (a.date < b.date ? -1 : 1)).map((x) => [fmtDate(x.date), x.workerId ? app.workerName(x.workerId) : "", x.siteId ? app.siteName(x.siteId) : "",

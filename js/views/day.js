@@ -1,6 +1,6 @@
 // Fiche d'un jour : toutes les lignes d'heures de la date, avec notes.
 import { T, tr } from "../i18n.js";
-import { DAY_LABELS, daysInMonth, ymd, dayType, priceEntry } from "../calc.js";
+import { DAY_LABELS, daysInMonth, ymd, dayType } from "../calc.js";
 import { h, fmtH, fmtEur, fmtNum, fmtLongDate, fmtDate, parseHours, toast, select, byName, openModal } from "../ui.js";
 import { openWorkerSheet } from "./worker.js";
 import { openSiteSheet } from "./site.js";
@@ -36,7 +36,7 @@ export function renderDay(app, root) {
   let totalH = 0, totalA = 0, missing = 0;
   const body = h("tbody");
   for (const e of lines) {
-    const p = priceEntry(app.ctx, e);
+    const p = app.priced(e);   // au forfait : la part du forfait qui revient à cette ligne
     totalH = Math.round((totalH + Number(e.hours)) * 100) / 100;
     totalA = Math.round((totalA + p.amount) * 100) / 100;
     if (p.source === "none") missing += 1;
@@ -58,7 +58,8 @@ export function renderDay(app, root) {
         ? h("button", { type: "button", class: "name-link", title: "Ouvrir la fiche : tarifs et frais fixes", dataset: { worker: e.workerId }, onclick: () => openWorkerSheet(app, e.workerId) }, app.workerName(e.workerId))
         : app.workerName(e.workerId)),
       h("td", { class: "num" }, hoursInput),
-      h("td", { class: "num" }, p.source === "none" ? h("span", { class: "chip warn" }, "Tarif manquant") : fmtEur(p.rate) + "/h",
+      h("td", { class: "num" }, p.source === "none" ? h("span", { class: "chip warn" }, "Tarif manquant")
+        : p.source === "fixed" ? h("span", { class: "chip" }, "Forfait") : p.source === "free" ? "–" : fmtEur(p.rate) + "/h",
         p.source === "site" ? h("span", { class: "meta" }, "tarif du lieu") : null),
       h("td", { class: "num" }, fmtEur(p.amount)),
       h("td", null, noteInput),

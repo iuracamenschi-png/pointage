@@ -39,6 +39,7 @@ export function renderStatements(app, root) {
         return h("tr", { tabindex: "0", dataset: { id }, onclick: () => { ui.workerId = id; app.render(); },
           onkeydown: (e) => { if (e.key === "Enter") { ui.workerId = id; app.render(); } } },
         h("th", { scope: "row" }, app.workerName(id), w.missing ? h("span", { class: "chip warn" }, "Tarif manquant") : null,
+          w.billMode !== "hourly" ? h("span", { class: "chip" }, w.billMode === "over" ? "Forfait dépassé" : w.billMode === "forced" ? "Montant du mois" : "Forfait") : null,
           w.commissionMissing ? h("span", { class: "chip warn" }, "Commission : montant à indiquer") : null),
         DAY_TYPES.map((d) => h("td", { class: "num" }, w.hours[d] ? fmtNum(w.hours[d]) : "")),
         h("td", { class: "num" }, fmtNum(w.hoursTotal)), h("td", { class: "num" }, fmtEur(w.labour)), h("td", { class: "num" }, fmtEur(w.fixed)),
@@ -60,7 +61,7 @@ export function renderStatements(app, root) {
       framed ? null : h("button", { type: "button", class: "btn", onclick: () => window.print() }, "Imprimer"),
       h("button", { type: "button", class: "btn", id: "st-export-one", onclick: () => exportText(`releve-${app.workerName(id).replace(/[^\p{L}\p{N}]+/gu, "-")}-${app.monthKey()}.csv`, toCsv([
         ["Date", "Jour", "Lieu", "Type de lieu", "Heures", "Tarif", "Montant"],
-        ...lines.map((l) => [fmtDate(l.date), DAY_LABELS[l.type], app.siteName(l.siteId), siteType(l.siteId), l.hours, l.rate, l.amount]),
+        ...lines.map((l) => [fmtDate(l.date), DAY_LABELS[l.type], app.siteName(l.siteId), siteType(l.siteId), l.hours, l.source === "fixed" ? "forfait" : l.rate, l.amount]),
         [], ["Main-d'œuvre", "", "", "", w.hoursTotal, "", w.labour], ["Frais fixes", "", "", "", "", "", w.fixed],
         ...(w.commission ? [[`dont commission ${fmtNum(w.commissionPct)} %`, "", "", "", "", "", w.commission]] : []),
         ...w.refunds.map((x) => ["Remboursement " + fmtDate(x.date), "", x.siteId ? app.siteName(x.siteId) : "", x.category || "", "", "", Number(x.amount)]),
@@ -76,6 +77,10 @@ export function renderStatements(app, root) {
         h("div", { class: "kpi" }, h("span", { class: "kpi-label" }, "À rembourser"), h("span", { class: "kpi-value" }, fmtEur(w.refund))),
         h("div", { class: "kpi strong" }, h("span", { class: "kpi-label" }, "Total à facturer"), h("span", { class: "kpi-value", id: "st-worker-total" }, fmtEur(w.total)))),
       w.missing ? h("p", { class: "alert warn" }, T`${w.missing} ligne${w.missing > 1 ? "s" : ""} sans tarif : montant compté à 0 €.`) : null,
+      w.billMode === "fixed" ? h("p", { class: "alert info", id: "st-forfait" }, T`Forfait facturé : ${fmtEur(w.billFixed)} pour le mois, à la place des heures × tarif. Il est réparti sur les lieux au prorata des heures.`,
+        w.labourHourly > 0 ? T` Heures au tarif facturé : ${fmtEur(w.labourHourly)}, en dessous du forfait.` : null) : null,
+      w.billMode === "over" ? h("p", { class: "alert info", id: "st-forfait" }, T`Heures au tarif facturé : ${fmtEur(w.labourHourly)}, au-dessus du forfait de ${fmtEur(w.billFixed)}. Ce sont elles qui sont facturées ce mois-ci.`) : null,
+      w.billMode === "forced" ? h("p", { class: "alert info", id: "st-forfait" }, T`Montant indiqué pour ce mois : ${fmtEur(w.billFixed)}, à la place du forfait. Il est réparti sur les lieux au prorata des heures.`) : null,
 
       h("h3", null, "Heures"),
       lines.length ? h("div", { class: "table-scroll" }, h("table", { class: "list" },
@@ -84,13 +89,14 @@ export function renderStatements(app, root) {
         h("tbody", null, lines.map((l) => h("tr", null, h("td", null, fmtDate(l.date)),
           h("td", null, h("span", { class: "chip " + l.type }, DAY_LABELS[l.type])), h("td", null, app.siteName(l.siteId)), h("td", null, siteType(l.siteId)),
           h("td", { class: "num" }, fmtNum(l.hours)),
-          h("td", { class: "num" }, l.source === "none" ? h("span", { class: "chip warn" }, "Manquant") : fmtEur(l.rate), l.source === "site" ? h("span", { class: "meta" }, "tarif du lieu") : null),
+          h("td", { class: "num" }, l.source === "none" ? h("span", { class: "chip warn" }, "Manquant") : l.source === "fixed" ? h("span", { class: "chip" }, "Forfait") : l.source === "free" ? "–" : fmtEur(l.rate),
+            l.source === "site" ? h("span", { class: "meta" }, "tarif du lieu") : null),
           h("td", { class: "num" }, fmtEur(l.amount))))),
         h("tfoot", null,
           [...w.byType].sort((a, b) => app.typeName(a[0]).localeCompare(app.typeName(b[0]), "fr")).map(([typeId, v]) =>
             h("tr", { class: "sub" }, h("th", { colspan: "4", scope: "row" }, "Sous-total " + app.typeName(typeId)), h("td", { class: "num" }, fmtNum(v.hours)), h("td", null, ""), h("td", { class: "num" }, fmtEur(v.amount)))),
           h("tr", { class: "total" }, h("th", { colspan: "4", scope: "row" }, "Main-d'œuvre"), h("td", { class: "num" }, fmtNum(w.hoursTotal)), h("td", null, ""), h("td", { class: "num" }, fmtEur(w.labour))))))
-        : h("p", { class: "muted" }, "Aucune heure ce mois."),
+        : h("p", { class: "muted" }, w.labourUnallocated ? "Aucune heure ce mois : le forfait n'est rattaché à aucun lieu." : "Aucune heure ce mois."),
 
       h("h3", null, "Frais fixes"),
       h("table", { class: "list compact" }, h("tbody", null,

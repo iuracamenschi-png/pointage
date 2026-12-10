@@ -51,6 +51,7 @@ export function renderPay(app, root) {
         return h("tr", { tabindex: "0", dataset: { id }, onclick: () => { ui.workerId = id; app.render(); },
           onkeydown: (e) => { if (e.key === "Enter") { ui.workerId = id; app.render(); } } },
         h("th", { scope: "row" }, app.workerName(id), w.payFixed ? h("span", { class: "chip" }, "Fixe") : null,
+          w.noPay ? h("span", { class: "chip" }, "Patron") : null,
           w.payMissing ? h("span", { class: "chip warn" }, "Tarif payé manquant") : null),
         h("td", { class: "num" }, fmtNum(w.hoursTotal)), h("td", { class: "num" }, fmtEur(w.pay)), h("td", { class: "num" }, fmtEur(w.refund)),
         h("td", { class: "num strong" }, fmtEur(w.payTotal)), h("td", { class: "num" }, fmtEur(w.total)), h("td", { class: "num" }, marginLink(app, w.margin, id)));
@@ -91,6 +92,7 @@ export function renderPay(app, root) {
         h("div", { class: "kpi" }, h("span", { class: "kpi-label" }, "À rembourser"), h("span", { class: "kpi-value" }, fmtEur(w.refund))),
         h("div", { class: "kpi strong" }, h("span", { class: "kpi-label" }, "Total à payer"), h("span", { class: "kpi-value", id: "pay-worker-total" }, fmtEur(w.payTotal)))),
       w.payMissing ? h("p", { class: "alert warn" }, T`${w.payMissing} ligne${w.payMissing > 1 ? "s" : ""} sans tarif payé : montant compté à 0 €.`) : null,
+      w.noPay ? h("p", { class: "alert info", id: "pay-nopay" }, "Patron : pas de salaire à payer. Ce qu'il facture va directement dans la marge.") : null,
 
       h("h3", null, "Heures"),
       w.lines.length ? h("div", { class: "table-scroll" }, h("table", { class: "list", id: "pay-lines" },
@@ -99,7 +101,7 @@ export function renderPay(app, root) {
         h("tbody", null, w.lines.map((l) => h("tr", null, h("td", null, fmtDate(l.date)),
           h("td", null, h("span", { class: "chip " + l.type }, DAY_LABELS[l.type])), h("td", null, app.siteName(l.siteId)), h("td", null, siteType(l.siteId)),
           h("td", { class: "num" }, fmtNum(l.hours)),
-          h("td", { class: "num" }, l.paySource !== "none" ? fmtEur(l.payRate) : w.payFixed ? "–" : h("span", { class: "chip warn" }, "Manquant")),
+          h("td", { class: "num" }, l.paySource === "nopay" ? "–" : l.paySource !== "none" ? fmtEur(l.payRate) : w.payFixed ? "–" : h("span", { class: "chip warn" }, "Manquant")),
           h("td", { class: "num" }, fmtEur(l.payAmount))))),
         h("tfoot", null,
           [...w.byType].sort((a, b) => app.typeName(a[0]).localeCompare(app.typeName(b[0]), "fr")).map(([typeId, v]) =>

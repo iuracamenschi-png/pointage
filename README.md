@@ -47,6 +47,14 @@ En dessous de 720 px de large (réglé sur un Samsung Galaxy A55, 412 px ; véri
 - **Salaire** = heures × tarif payé. Si l'ouvrier a un **fixe par mois**, son salaire est le plus élevé des deux :
   le fixe (dû dès un jour travaillé dans le mois), ou ses heures au tarif payé — la différence est alors payée en plus.
   Avec un fixe, un tarif payé vide n'est pas signalé : ces heures ne comptent simplement pas.
+- **Forfait facturé par mois** (fiche de l'ouvrier, sous ses tarifs facturés) : l'ouvrier est facturé ce montant chaque mois
+  à la place de ses heures × tarif. Le forfait est réparti sur les lieux **au prorata de ses heures** : c'est à cela que
+  servent ses heures. Si ses heures au tarif facturé dépassent le forfait, ce sont elles qui sont facturées ; pour qu'un lieu
+  ne serve qu'à répartir, laissez son tarif vide (il n'est alors pas signalé manquant).
+  « D'office depuis » : à partir de ce mois, le forfait compte même sans aucune heure encodée, tant que l'ouvrier est actif
+  (vide = seulement les mois où il a des heures). « Sauf indication contraire » : un montant tapé pour le mois affiché
+  remplace le forfait et les heures pour ce mois-là (0 = rien de facturé).
+- **Patron, sans salaire** (case dans la fiche) : rien n'est compté pour lui dans la paie ; tout ce qu'il facture va dans la marge.
 - **D'où vient la marge** : un clic sur la marge (tuile du calendrier, onglet Paie, fiche d'un ouvrier) ouvre son calcul
   ligne par ligne, puis la marge par ouvrier et par lieu. La marge d'un lieu = main-d'œuvre facturée sur ce lieu − ce qui
   est payé à l'heure pour ces heures ; les frais fixes facturés et le complément d'un fixe mensuel ne sont rattachés à aucun lieu.

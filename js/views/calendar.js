@@ -1,6 +1,6 @@
 // Calendrier du mois : une ligne par lieu et par ouvrier, une colonne par jour.
 import { T, tr, weekdayLetter, locale } from "../i18n.js";
-import { DAY_LABELS, WEEKDAY_LETTERS, daysInMonth, ymd, dayType, weekdayOf, priceEntry } from "../calc.js";
+import { DAY_LABELS, WEEKDAY_LETTERS, daysInMonth, ymd, dayType, weekdayOf } from "../calc.js";
 import { h, fmtH, fmtEur, fmtNum, fmtLongDate, parseHours, toast, select, byName, isPhone } from "../ui.js";
 import { openWorkerSheet } from "./worker.js";
 import { openSiteSheet } from "./site.js";
@@ -97,6 +97,7 @@ export function renderCalendar(app, root) {
   const tile = (key, label, strong) => h("div", { class: "kpi" + (strong ? " strong" : "") },
     h("span", { class: "kpi-label" }, label), kpi[key] = h("span", { class: "kpi-value", id: "kpi-" + key }, ""),
     key === "hours" ? (kpi.split = h("span", { class: "kpi-sub", id: "kpi-split" }, "")) : null,
+    key === "labour" ? (kpi.labourSub = h("span", { class: "kpi-sub", id: "kpi-labour-sub" }, "")) : null,
     key === "pay" ? (kpi.paySub = h("span", { class: "kpi-sub", id: "kpi-pay-sub" }, "")) : null);
   const kpis = h("section", { class: "kpis", "aria-label": "Totaux du mois" },
     tile("hours", "Heures du mois"), tile("labour", "Main-d'œuvre"), tile("fixed", "Frais fixes"),
@@ -413,6 +414,8 @@ export function renderCalendar(app, root) {
     kpi.hours.textContent = tr(fmtNum(t.hoursTotal) + " h");
     kpi.split.textContent = T`Semaine ${fmtNum(t.hours.weekday)} · Sam. ${fmtNum(t.hours.saturday)} · Dim. ${fmtNum(t.hours.sunday)} · Férié ${fmtNum(t.hours.holiday)}`;
     kpi.labour.textContent = fmtEur(t.labour);
+    // Forfait facturé d'office sans heures ce mois : il compte dans la main-d'œuvre, mais dans aucune ligne du tableau.
+    kpi.labourSub.textContent = t.labourUnallocated ? T`dont ${fmtEur(t.labourUnallocated)} de forfait sans heures` : "";
     kpi.fixed.textContent = fmtEur(t.fixed);
     kpi.refund.textContent = fmtEur(t.refund);
     kpi.due.textContent = fmtEur(t.due);
@@ -440,7 +443,7 @@ export function renderCalendar(app, root) {
     for (const e of app.entries) {
       const hours = Number(e.hours) || 0;
       if (hours <= 0) continue;
-      const p = priceEntry(app.ctx, e);
+      const p = app.priced(e);   // au forfait : la part du forfait qui revient à cette ligne
       const g = e[gKey], c = e[cKey], i = Number(e.date.slice(8)) - 1;
       const rk = g + "|" + c;
       const rs = rowSum.get(rk) || { h: 0, a: 0 };
@@ -453,6 +456,8 @@ export function renderCalendar(app, root) {
       if (input) {
         if (document.activeElement !== input) input.value = fmtH(hours);
         if (p.source === "none") { input.classList.add("warn"); input.title = tr("Tarif manquant pour ce jour : montant compté à 0 €"); }
+        else if (p.source === "fixed") input.title = `${tr("Part du forfait du mois")} · ${tr(DAY_LABELS[p.type])} · ${fmtEur(p.amount)}`;
+        else if (p.source === "free") input.title = `${tr("Heures sans tarif : non facturées, le forfait est dépassé par les heures au tarif")} · ${tr(DAY_LABELS[p.type])}`;
         else input.title = `${tr(fmtEur(p.rate) + "/h")} · ${tr(DAY_LABELS[p.type])} · ${fmtEur(p.amount)}`;
       }
     }

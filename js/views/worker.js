@@ -43,8 +43,26 @@ export function openWorkerSheet(app, workerId, opts = {}) {
   });
   caIn.addEventListener("change", saveBase);
   const pfIn = h("input", { type: "text", inputmode: "decimal", class: "money", id: "ws-pf", value: fmtField(worker.payFixedMonth || ""), placeholder: "0" });
+  // Forfait facturé par mois : à la place des heures × tarif, d'office à partir d'un mois, sauf montant tapé pour le mois affiché.
+  const monthOf = (d) => (d ? String(d).slice(0, 7) : "");
+  const bfIn = h("input", { type: "text", inputmode: "decimal", class: "money", id: "ws-bf", value: fmtField(worker.billFixedMonth || ""), placeholder: "0" });
+  const bffIn = h("input", { type: "month", id: "ws-bff", value: monthOf(worker.billFixedFrom), placeholder: "AAAA-MM" });
+  const npIn = h("input", { type: "checkbox", id: "ws-np", checked: !!worker.noPay });
+  const monthBill = () => { const b = app.billMonths.find((x) => x.workerId === workerId && x.month === app.monthRange()[0]); return b ? fmtField(b.amount) : ""; };
+  const bmIn = h("input", { type: "text", inputmode: "decimal", class: "money", id: "ws-bm", value: monthBill(), placeholder: "forfait" });
+  const bmField = h("div", { class: "field", id: "ws-bm-field", hidden: !(worker.billFixedMonth > 0) },
+    h("label", { for: "ws-bm" }, T`Facturé pour ${monthLc} (€)`), bmIn);
+  const saveBillMonth = tracked(async () => {
+    const amount = readMoney(bmIn);
+    if (amount === undefined) { bmIn.value = monthBill(); return; }
+    try { await app.setBillMonth(workerId, amount); changed = true; bmIn.value = monthBill(); refresh(); }
+    catch (err) { toast("Non enregistré : " + err.message, "error"); bmIn.value = monthBill(); }
+  });
+  bmIn.addEventListener("change", saveBillMonth);
   const resetIdentity = () => {
     pfIn.value = fmtField(worker.payFixedMonth || "");
+    bfIn.value = fmtField(worker.billFixedMonth || ""); bffIn.value = monthOf(worker.billFixedFrom); npIn.checked = !!worker.noPay;
+    bmField.hidden = !(worker.billFixedMonth > 0);
     nameIn.value = worker.name || ""; roleIn.value = worker.role || ""; activeIn.checked = worker.active !== false;
     fdIn.value = fmtField(worker.fixedDay || ""); fmIn.value = fmtField(worker.fixedMonth || "");
     cpIn.value = fmtField(worker.commissionPct || ""); cbIn.value = baseOf(worker.commissionBase);
@@ -54,20 +72,27 @@ export function openWorkerSheet(app, workerId, opts = {}) {
     if (!nameIn.value.trim()) { toast("Le nom ne peut pas être vide.", "error"); resetIdentity(); return; }
     const d = readMoney(fdIn, { allowEmpty: false }), m = readMoney(fmIn, { allowEmpty: false });
     const pf = readMoney(pfIn, { allowEmpty: false });
-    if (d === undefined || m === undefined || pf === undefined) { resetIdentity(); return; }
+    const bf = readMoney(bfIn, { allowEmpty: false });
+    if (d === undefined || m === undefined || pf === undefined || bf === undefined) { resetIdentity(); return; }
+    let from = bffIn.value.trim();
+    if (from && !/^\d{4}-(0[1-9]|1[0-2])$/.test(from)) { toast("Mois non valide : écrivez l'année et le mois, par exemple 2026-11.", "error"); resetIdentity(); return; }
+    // Forfait posé pour la première fois : dû d'office à partir du mois affiché, sauf autre choix.
+    if (bf > 0 && !(worker.billFixedMonth > 0) && !from) from = app.monthKey();
     const pct = parseMoney(cpIn.value.replace("%", "")) ?? 0;
     if (Number.isNaN(pct) || pct < 0 || pct > 100) { toast("Commission non valide : un pourcentage entre 0 et 100, par exemple 5 ou 7,5.", "error"); resetIdentity(); return; }
     const next = { ...worker, name: nameIn.value.trim(), role: roleIn.value.trim() || null, fixedDay: d, fixedMonth: m,
-      commissionPct: pct, commissionBase: baseOf(cbIn.value), payFixedMonth: pf, active: activeIn.checked };
+      commissionPct: pct, commissionBase: baseOf(cbIn.value), payFixedMonth: pf,
+      billFixedMonth: bf, billFixedFrom: from ? from + "-01" : null, noPay: npIn.checked, active: activeIn.checked };
     try {
       await app.saveRef("workers", next);
       Object.assign(worker, next);
       changed = true;
       caField.hidden = next.commissionBase !== "custom";
+      bffIn.value = monthOf(next.billFixedFrom); bmField.hidden = !(next.billFixedMonth > 0);
       refresh();
     } catch (err) { toast("Non enregistré : " + err.message, "error"); resetIdentity(); }
   });
-  for (const el of [nameIn, roleIn, activeIn, fdIn, fmIn, cpIn, cbIn, pfIn]) el.addEventListener("change", saveIdentity);
+  for (const el of [nameIn, roleIn, activeIn, fdIn, fmIn, cpIn, cbIn, pfIn, bfIn, bffIn, npIn]) el.addEventListener("change", saveIdentity);
 
   // ---------------------------------------------------------------- ce que je paie à l'ouvrier, par type de lieu
   const payOf = (typeId) => app.ctx.payRates.get(workerId + "|" + typeId) || { workerId, typeId, weekday: null, saturday: null, sunday: null, holiday: null };
@@ -153,6 +178,8 @@ export function openWorkerSheet(app, workerId, opts = {}) {
       h("strong", { id: "ws-total" }, "total à facturer " + fmtEur(s.total)),
       h("span", { id: "ws-pay" }, T` · à payer à l'ouvrier ${fmtEur(s.payTotal)} · `,
         h("button", { type: "button", class: "link" + (s.margin < 0 ? " neg" : ""), id: "ws-margin", title: "Voir d'où vient la marge", onclick: () => openMarginDialog(app, workerId) }, T`marge ${fmtEur(s.margin)}`)),
+      s.billMode !== "hourly" ? h("span", { class: "chip", id: "ws-bill-mode" }, s.billMode === "over" ? "Forfait dépassé par les heures au tarif" : s.billMode === "forced" ? "Montant du mois indiqué" : "Au forfait") : null,
+      s.noPay ? h("span", { class: "chip", id: "ws-nopay-chip" }, "Patron, sans salaire") : null,
       s.payMissing ? h("span", { class: "chip warn", id: "ws-pay-missing" }, T`${s.payMissing} ligne${s.payMissing > 1 ? "s" : ""} sans tarif payé`) : null,
       s.missing ? h("span", { class: "chip warn" }, T`${s.missing} ligne${s.missing > 1 ? "s" : ""} sans tarif`) : null,
       s.commissionMissing ? h("span", { class: "chip warn", id: "ws-commission-missing" }, "Commission : montant à indiquer") : null);
@@ -165,9 +192,16 @@ export function openWorkerSheet(app, workerId, opts = {}) {
       types.length ? h("div", { class: "sheet-scroll" }, h("table", { class: "list form-table sheet-table", id: "ws-rates" },
         h("thead", null, h("tr", null, h("th", null, "Type de lieu"), DAY_TYPES.map((d) => h("th", { class: "num" }, DAY_LABELS[d])))),
         h("tbody", null, rateRows))) : h("p", { class: "muted" }, "Créez d'abord un type de lieu dans Paramètres > Lieux."),
-      h("div", { class: "form-row" }, fillBtn, h("span", { class: "muted hint" }, "S'applique à tous les lieux de ce type, sauf tarif propre ci-dessous. Une case vide = pas de tarif : heures signalées et comptées à 0 €."))),
+      h("div", { class: "form-row" }, fillBtn, h("span", { class: "muted hint" }, "S'applique à tous les lieux de ce type, sauf tarif propre ci-dessous. Une case vide = pas de tarif : heures signalées et comptées à 0 €.")),
+      h("div", { class: "form-row", id: "ws-forfait" },
+        h("div", { class: "field narrow" }, h("label", { for: "ws-bf" }, "Forfait facturé par mois (€)"), bfIn),
+        h("div", { class: "field" }, h("label", { for: "ws-bff" }, "D'office depuis"), bffIn),
+        bmField,
+        h("span", { class: "muted hint" }, "Forfait : facturé chaque mois à la place des heures × tarif, et réparti sur les lieux au prorata des heures. Si les heures au tarif ci-dessus dépassent le forfait, ce sont elles qui sont facturées : laissez vide le tarif des lieux dont les heures ne servent qu'à répartir le forfait. « D'office depuis » : à partir de ce mois, le forfait compte même sans heures encodées, tant que l'ouvrier est actif. Sauf indication contraire : tapez un autre montant pour le mois affiché ; vide = le forfait."))),
     h("section", { class: "sheet-section", id: "ws-pay-section" },
       h("h3", null, "Ce que je paie à l'ouvrier (€/h)"),
+      h("div", { class: "form-row" }, h("label", { class: "check", for: "ws-np" }, npIn, h("span", null, "Patron : pas de salaire à payer")),
+        h("span", { class: "muted hint" }, "Coché : rien n'est compté dans la paie pour lui, et tout ce qu'il facture va directement dans la marge.")),
       types.length ? h("div", { class: "sheet-scroll" }, h("table", { class: "list form-table sheet-table", id: "ws-pay-rates" },
         h("thead", null, h("tr", null, h("th", null, "Type de lieu"), DAY_TYPES.map((d) => h("th", { class: "num" }, DAY_LABELS[d])))),
         h("tbody", null, payRows))) : null,

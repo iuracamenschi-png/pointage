@@ -32,6 +32,7 @@ export function openMarginDialog(app, workerId = null) {
     // Ce qui ne se rattache à aucun lieu : frais fixes facturés, et complément payé pour atteindre un fixe mensuel.
     const topUp = r2([...sum.workers.values()].reduce((s, w) => s + (w.pay - w.payHourly), 0));
     const siteHours = r2(siteIds.reduce((s, id) => s + sum.sites.get(id).hoursTotal, 0));
+    const hasForfait = [...sum.workers.values()].some((w) => w.billMode !== "hourly");
     return [
       h("p", { class: "month-line" }, h("strong", null, app.monthLabel()), " · ", T`marge ${fmtEur(t.margin)}`,
         t.hoursTotal > 0 ? T` · ${perHour(t.margin, t.hoursTotal)} par heure travaillée` : null),
@@ -39,7 +40,7 @@ export function openMarginDialog(app, workerId = null) {
 
       h("section", { class: "sheet-section" }, h("h3", null, "Le calcul"),
         h("table", { class: "list compact calc", id: "margin-calc" }, h("tbody", null,
-          line("Main-d'œuvre facturée (heures × tarif facturé)", signed(t.labour)),
+          line(hasForfait ? "Main-d'œuvre facturée (heures × tarif facturé, et forfaits du mois)" : "Main-d'œuvre facturée (heures × tarif facturé)", signed(t.labour)),
           line("Frais fixes et commission facturés", signed(t.fixed)),
           line("Frais à rembourser, facturés", signed(t.refund)),
           line("Total à facturer", fmtEur(t.due), "sub"),
@@ -57,6 +58,8 @@ export function openMarginDialog(app, workerId = null) {
             const w = sum.workers.get(id);
             return h("tr", { tabindex: "0", dataset: { id }, onclick: () => show(id), onkeydown: (e) => { if (e.key === "Enter") show(id); } },
               h("th", { scope: "row" }, app.workerName(id), w.payFixed ? h("span", { class: "chip" }, "Fixe") : null,
+                w.billMode !== "hourly" ? h("span", { class: "chip" }, "Forfait") : null,
+                w.noPay ? h("span", { class: "chip" }, "Patron") : null,
                 w.payMissing ? h("span", { class: "chip warn" }, "Tarif payé manquant") : null),
               h("td", { class: "num opt" }, fmtNum(w.hoursTotal)), h("td", { class: "num" }, fmtEur(w.total)), h("td", { class: "num" }, fmtEur(w.payTotal)),
               money(w.margin), h("td", { class: "num opt" }, perHour(w.margin, w.hoursTotal)));
@@ -72,11 +75,13 @@ export function openMarginDialog(app, workerId = null) {
           h("tbody", null,
             siteIds.map((id) => { const s = sum.sites.get(id); return h("tr", { dataset: { id } }, h("th", { scope: "row" }, app.siteName(id)), h("td", { class: "num opt" }, fmtNum(s.hoursTotal)),
               h("td", { class: "num" }, fmtEur(s.labour)), h("td", { class: "num" }, fmtEur(s.pay)), money(s.margin), h("td", { class: "num opt" }, perHour(s.margin, s.hoursTotal))); }),
+            t.labourUnallocated ? h("tr", { id: "margin-unallocated-forfait" }, h("th", { scope: "row", class: "wrap" }, "Forfait facturé sans heures ce mois (non réparti par lieu)"), h("td", { class: "opt" }, ""), h("td", { class: "num" }, fmtEur(t.labourUnallocated)), h("td", null, ""), money(t.labourUnallocated), h("td", { class: "opt" }, "")) : null,
             t.fixed ? h("tr", { id: "margin-unallocated-fixed" }, h("th", { scope: "row", class: "wrap" }, "Frais fixes et commission facturés (non répartis par lieu)"), h("td", { class: "opt" }, ""), h("td", null, ""), h("td", null, ""), money(t.fixed), h("td", { class: "opt" }, "")) : null,
             topUp ? h("tr", { id: "margin-unallocated-topup" }, h("th", { scope: "row", class: "wrap" }, "Complément payé pour atteindre les fixes mensuels (non réparti par lieu)"), h("td", { class: "opt" }, ""), h("td", null, ""), h("td", null, ""), money(-topUp), h("td", { class: "opt" }, "")) : null),
           h("tfoot", null, h("tr", { class: "total" }, h("th", { scope: "row" }, "Total"), h("td", { class: "num opt" }, fmtNum(siteHours)),
             h("td", { class: "num" }, fmtEur(t.labour)), h("td", { class: "num" }, fmtEur(r2(t.pay - topUp))), h("td", { class: "num" + (t.margin < 0 ? " neg" : ""), id: "margin-sites-total" }, fmtEur(t.margin)), h("td", { class: "opt" }, ""))))),
-        h("p", { class: "muted hint" }, "Marge d'un lieu = main-d'œuvre facturée sur ce lieu − ce qui est payé à l'heure pour ces mêmes heures.")) : null,
+        h("p", { class: "muted hint" }, "Marge d'un lieu = main-d'œuvre facturée sur ce lieu − ce qui est payé à l'heure pour ces mêmes heures.",
+          hasForfait ? " Un forfait facturé est réparti sur les lieux au prorata des heures de l'ouvrier." : null)) : null,
     ];
   }
 
@@ -93,13 +98,17 @@ export function openMarginDialog(app, workerId = null) {
 
       h("section", { class: "sheet-section" }, h("h3", null, "Le calcul"),
         h("table", { class: "list compact calc", id: "margin-calc" }, h("tbody", null,
-          line(T`Main-d'œuvre facturée (${fmtNum(w.hoursTotal)} h × tarif facturé)`, signed(w.labour)),
+          w.billMode === "fixed" ? line(T`Forfait facturé du mois (heures au tarif facturé : ${fmtEur(w.labourHourly)})`, signed(w.labour))
+            : w.billMode === "forced" ? line("Montant facturé indiqué pour ce mois, à la place du forfait", signed(w.labour))
+            : w.billMode === "over" ? line(T`Heures au tarif facturé, au-dessus du forfait de ${fmtEur(w.billFixed)}`, signed(w.labour))
+            : line(T`Main-d'œuvre facturée (${fmtNum(w.hoursTotal)} h × tarif facturé)`, signed(w.labour)),
           w.fixedDay ? line(T`Forfait par jour travaillé (${w.days.size} jour${w.days.size > 1 ? "s" : ""})`, signed(w.fixedDay)) : null,
           w.fixedMonth ? line("Forfait mensuel", signed(w.fixedMonth)) : null,
           w.commissionPct > 0 ? line(T`Commission (${fmtNum(w.commissionPct)} %)`, signed(w.commission)) : null,
           w.refund ? line("Frais à rembourser, facturés", signed(w.refund)) : null,
           line("Total à facturer", fmtEur(w.total), "sub"),
-          w.payFixed ? line(T`Fixe du mois (travail à l'heure : ${fmtEur(w.payHourly)})`, signed(-w.payFixed)) : line("Salaire (heures × tarif payé)", signed(-w.payHourly)),
+          w.noPay ? line("Salaire : aucun, c'est le patron", fmtEur(0))
+            : w.payFixed ? line(T`Fixe du mois (travail à l'heure : ${fmtEur(w.payHourly)})`, signed(-w.payFixed)) : line("Salaire (heures × tarif payé)", signed(-w.payHourly)),
           w.payExtra ? line("Dépassement payé en plus du fixe", signed(-w.payExtra)) : null,
           w.refund ? line("Frais remboursés à l'ouvrier", signed(-w.refund)) : null,
           line("Total à payer", fmtEur(w.payTotal), "sub"),

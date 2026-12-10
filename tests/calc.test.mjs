@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { belgianHolidays, dayType, makeContext, money, payFor, percentOf, rateFor, summarize, daysInMonth } from "../js/calc.js";
+import { belgianHolidays, billedByDefault, dayType, makeContext, money, payFor, percentOf, prorate, rateFor, summarize, daysInMonth } from "../js/calc.js";
 
 const ref = {
   types: [{ id: "T-ch", name: "Chantier" }, { id: "T-us", name: "Usine" }],
@@ -223,4 +223,119 @@ assert.equal(summarize(makeContext(refM), entries, expenses).workers.get("W-1").
 assert.equal(percentOf(1000, 7.5), 75);
 assert.equal(percentOf(0.5, 5), 0.03, "0,025 € arrondi au centime supérieur");
 assert.equal(percentOf(1234.56, 0), 0);
+
+// --- Répartition au prorata : la somme des parts est exactement le montant
+assert.deepEqual(prorate(100, [1, 1, 1]), [33.33, 33.34, 33.33]);
+assert.deepEqual(prorate(3700, [8, 9, 10, 6.5]), [883.58, 994.03, 1104.48, 717.91]);
+assert.deepEqual(prorate(10, []), []);
+assert.deepEqual(prorate(10, [0, 0]), [0, 0], "sans heures : rien à répartir");
+assert.equal(prorate(3700, Array.from({ length: 23 }, (_, i) => 7.25 + (i % 3))).reduce((a, b) => Math.round((a + b) * 100) / 100, 0), 3700);
+
+{
+// --- Forfait facturé d'office : le patron facture 3700 € par mois, ou ses heures d'usine à 30 €/h si elles dépassent ;
+// ses heures de chantier, sans tarif, ne servent qu'à répartir le forfait ; il n'a pas de salaire.
+const all = (v) => ({ weekday: v, saturday: v, sunday: v, holiday: v });
+const refF = {
+  types: ref.types, sites: ref.sites, siteRates: [], holidays: [{ day: "2026-11-11" }],
+  workers: [{ id: "P", name: "Patron", billFixedMonth: 3700, billFixedFrom: "2026-11-01", noPay: true, payFixedMonth: 500, active: true },
+    { id: "O", name: "Ouvrier", active: true }],
+  rates: [{ workerId: "P", typeId: "T-us", ...all(30) }, { workerId: "O", typeId: "T-ch", ...all(40) }],
+  payRates: [{ workerId: "P", typeId: "T-us", ...all(30) }, { workerId: "O", typeId: "T-ch", ...all(25) }],
+};
+const ctxF = makeContext(refF);
+const eF = (date, workerId, siteId, hours) => ({ date, workerId, siteId, hours });
+// 1) le forfait l'emporte : 6,5 h d'usine × 30 = 195 € < 3700 → 3700 répartis sur 33,5 h
+const nov = [eF("2026-11-02", "P", "S-a", 8), eF("2026-11-03", "P", "S-a", 9), eF("2026-11-04", "P", "S-b", 10), eF("2026-11-05", "P", "S-u", 6.5),
+  eF("2026-11-02", "O", "S-a", 8)];
+const f1 = summarize(ctxF, nov, [], [], { month: "2026-11" });
+const p1 = f1.workers.get("P");
+assert.equal(p1.billMode, "fixed");
+assert.equal(p1.labourHourly, 195);
+assert.equal(p1.labour, 3700);
+assert.equal(p1.billFixed, 3700);
+assert.equal(p1.billExtra, 0);
+assert.equal(p1.total, 3700);
+assert.equal(p1.missing, 0, "au forfait, un tarif vide n'est pas signalé");
+assert.deepEqual(p1.lines.map((l) => [l.source, l.amount]), [["fixed", 883.58], ["fixed", 994.03], ["fixed", 1104.48], ["fixed", 717.91]]);
+assert.equal(p1.bySite.get("S-a").amount, 1877.61);
+assert.equal(p1.bySite.get("S-b").amount, 1104.48);
+assert.equal(p1.bySite.get("S-u").amount, 717.91);
+assert.equal(p1.labourUnallocated, 0);
+assert.equal(p1.pay, 0, "patron : pas de salaire, même avec un tarif payé ou un fixe");
+assert.equal(p1.payFixed, 0);
+assert.equal(p1.payMissing, 0);
+assert.equal(p1.payTotal, 0);
+assert.equal(p1.margin, 3700, "ce qu'il facture va entièrement dans la marge");
+assert.equal(p1.noPay, true);
+assert.equal(f1.sites.get("S-a").labour, 2197.61, "le lieu porte sa part du forfait (1877,61) + l'autre ouvrier (320)");
+assert.equal(f1.sites.get("S-a").pay, 200, "payé sur le lieu : l'autre ouvrier seulement");
+assert.equal(f1.sites.get("S-u").labour, 717.91);
+assert.equal(f1.totals.labour, 4020);
+assert.equal(f1.totals.due, 4020);
+assert.equal(f1.totals.pay, 200);
+assert.equal(f1.totals.margin, 3820);
+assert.equal(f1.totals.missing, 0);
+assert.equal(f1.totals.payMissing, 0);
+assert.equal(f1.totals.labourUnallocated, 0);
+assert.equal(f1.lines.get("P|2026-11-04|S-b").amount, 1104.48, "ligne chiffrée retrouvée par ouvrier, date et lieu");
+assert.equal(f1.lines.get("O|2026-11-02|S-a").rate, 40);
+// 2) les heures d'usine dépassent : 130 h × 30 = 3900 € > 3700 → ce sont elles qui sont facturées, le chantier à 0
+const over = [...Array.from({ length: 13 }, (_, i) => eF("2026-11-" + String(i + 10).padStart(2, "0"), "P", "S-u", 10)), eF("2026-11-02", "P", "S-a", 8)];
+const f2 = summarize(ctxF, over, [], [], { month: "2026-11" });
+const p2 = f2.workers.get("P");
+assert.equal(p2.billMode, "over");
+assert.equal(p2.labour, 3900);
+assert.equal(p2.billFixed, 3700);
+assert.equal(p2.billExtra, 200);
+assert.equal(p2.missing, 0);
+assert.deepEqual([p2.lines[0].source, p2.lines[0].amount], ["free", 0], "heure de chantier sans tarif : non facturée, non signalée");
+assert.equal(p2.bySite.get("S-u").amount, 3900);
+assert.equal(p2.bySite.get("S-a").amount, 0);
+assert.equal(p2.margin, 3900);
+// pile au forfait : 3700 € d'usine → le forfait (pas de dépassement)
+const exact = summarize(ctxF, [eF("2026-11-02", "P", "S-u", 123.33), eF("2026-11-03", "P", "S-u", 0.01)], [], [], { month: "2026-11" }).workers.get("P");
+assert.equal(exact.labourHourly, 3700.2);
+assert.equal(exact.billMode, "over");
+// 3) d'office : un mois sans aucune heure, à partir du mois de départ, tant qu'il est actif
+const dec = [eF("2026-12-01", "O", "S-a", 8)];
+const f3 = summarize(ctxF, dec, [], [], { month: "2026-12" });
+const p3 = f3.workers.get("P");
+assert.equal(p3.labour, 3700);
+assert.equal(p3.hoursTotal, 0);
+assert.equal(p3.labourUnallocated, 3700, "sans heures : rattaché à aucun lieu");
+assert.equal(p3.total, 3700);
+assert.equal(p3.margin, 3700);
+assert.equal(f3.totals.labour, 4020);
+assert.equal(f3.totals.labourUnallocated, 3700);
+assert.ok(!summarize(ctxF, dec, [], [], { month: "2026-10" }).workers.has("P"), "avant le mois de départ : rien d'office");
+assert.ok(!summarize(ctxF, dec, []).workers.has("P"), "sans mois : rien d'office");
+assert.equal(summarize(ctxF, [eF("2026-10-05", "P", "S-a", 8)], [], [], { month: "2026-10" }).workers.get("P").labour, 3700, "dès un jour travaillé, même avant le mois de départ");
+const inactive = makeContext({ ...refF, workers: [{ ...refF.workers[0], active: false }, refF.workers[1]] });
+assert.ok(!summarize(inactive, dec, [], [], { month: "2026-12" }).workers.has("P"), "inactif et sans heures : rien d'office");
+const noStart = makeContext({ ...refF, workers: [{ ...refF.workers[0], billFixedFrom: null }, refF.workers[1]] });
+assert.ok(!summarize(noStart, dec, [], [], { month: "2026-12" }).workers.has("P"), "sans mois de départ : seulement les mois travaillés");
+assert.equal(billedByDefault(refF.workers[0], "2026-11"), true);
+assert.equal(billedByDefault(refF.workers[0], "2026-11-01"), true);
+assert.equal(billedByDefault(refF.workers[0], "2026-10"), false);
+assert.equal(billedByDefault(refF.workers[1], "2026-12"), false);
+// 4) « sauf indication contraire » : un montant tapé pour le mois remplace tout
+const forcedUp = summarize(ctxF, nov, [], [], { month: "2026-11", billMonths: [{ workerId: "P", month: "2026-11-01", amount: 4200 }] }).workers.get("P");
+assert.equal(forcedUp.billMode, "forced");
+assert.equal(forcedUp.labour, 4200);
+assert.equal(forcedUp.lines.reduce((a, l) => Math.round((a + l.amount) * 100) / 100, 0), 4200);
+const forcedDown = summarize(ctxF, over, [], [], { month: "2026-11", billMonths: [{ workerId: "P", month: "2026-11-01", amount: 1000 }] }).workers.get("P");
+assert.equal(forcedDown.labour, 1000, "le montant du mois l'emporte même si les heures d'usine dépassent le forfait");
+assert.equal(forcedDown.billExtra, 0);
+assert.equal(forcedDown.bySite.get("S-a").amount, 57.97, "réparti au prorata des heures : 1000 × 8 / 138");
+const forcedZero = summarize(ctxF, dec, [], [], { month: "2026-12", billMonths: [{ workerId: "P", month: "2026-12-01", amount: 0 }] });
+assert.equal(forcedZero.workers.get("P").labour, 0, "0 indiqué pour le mois : rien de facturé ce mois-là");
+assert.equal(forcedZero.totals.labour, 320);
+const ignored = summarize(ctxF, dec, [], [], { month: "2026-12", billMonths: [{ workerId: "O", month: "2026-12-01", amount: 999 }] });
+assert.equal(ignored.workers.get("O").labour, 320, "montant du mois ignoré pour un ouvrier sans forfait");
+assert.equal(ignored.workers.get("O").billMode, "hourly");
+// un ouvrier ordinaire n'est pas touché : mêmes résultats qu'avant, avec ou sans mois
+assert.equal(summarize(ctx, entries, expenses, [], { month: "2026-12" }).totals.due, r.totals.due);
+assert.equal(r.workers.get("W-1").billMode, "hourly");
+assert.equal(r.workers.get("W-1").labourHourly, r.workers.get("W-1").labour);
+}
 console.log("calc : tous les tests passent");

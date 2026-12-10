@@ -507,6 +507,137 @@ if (await page.$("#confirm-ok")) { await ru("confirmation"); await page.keyboard
 await page.click("#lang-toggle"); await sleep(100);
 check("retour au français", (await text("#month-label")) === "Décembre 2026" && (await text("#tab-parametres")) === "Paramètres");
 
+// --- 9 ter. Forfait facturé d'office et patron sans salaire
+// Le patron facture 3700 € par mois, ou ses heures d'usine si, à leur tarif, elles dépassent ; ses heures de chantier,
+// sans tarif, ne servent qu'à répartir le forfait ; il n'a pas de salaire : tout va dans la marge.
+const f9before = await page.evaluate(() => { const t = window.pointage.summary.totals; return { labour: t.labour, due: t.due, pay: t.pay, margin: t.margin, missing: t.missing, payMissing: t.payMissing }; });
+const f9r2 = (x) => Math.round(x * 100) / 100;
+const f9boss = await page.evaluate(async () => { const a = window.pointage; const id = "patron-test";
+  await a.saveRef("workers", { id, name: "Patron exemple", role: "Chef d'équipe", fixedDay: 0, fixedMonth: 0, commissionPct: 0, commissionBase: "total", payFixedMonth: 0, active: true }); return id; });
+const ids9 = await page.evaluate(() => { const a = window.pointage; return { alpha: a.ref.sites.find((x) => x.name.startsWith("Chantier Alpha")).id, usine: a.ref.sites.find((x) => x.name.startsWith("Usine")).id,
+  tUsine: a.ref.types.find((x) => x.name === "Usine").id }; });
+await page.click("#tab-parametres"); await page.click("#set-ouvriers"); await sleep(100);
+await page.click(`#workers-table tr[data-id="${f9boss}"]`); await page.waitForSelector("#worker-sheet");
+check("forfait : la case du montant du mois n'apparaît pas sans forfait", await page.$eval("#ws-bm-field", (el) => el.hidden));
+await page.click("#ws-bf"); await page.keyboard.type("3700"); await page.keyboard.press("Tab"); await settle();
+check("forfait : dû d'office à partir du mois affiché, par défaut", (await page.$eval("#ws-bff", (el) => el.value)) === "2026-12" && !(await page.$eval("#ws-bm-field", (el) => el.hidden)),
+  await page.$eval("#ws-bff", (el) => el.value));
+await page.click("#ws-np"); await settle();
+const f9ref = await page.evaluate((id) => window.pointage.ref.workers.find((w) => w.id === id), f9boss);
+check("forfait et patron enregistrés dans la fiche", f9ref.billFixedMonth === 3700 && f9ref.billFixedFrom === "2026-12-01" && f9ref.noPay === true, JSON.stringify(f9ref));
+check("fiche : d'office sans heures, tout en marge", (await text("#ws-total")) === "total à facturer " + eur(3700) && (await text("#ws-margin")) === "marge " + eur(3700)
+  && (await text("#ws-bill-mode")) === "Au forfait" && (await page.$("#ws-nopay-chip")) !== null && (await page.$("#ws-pay-missing")) === null, await text("#ws-month"));
+await shot("26-fiche-forfait"); await noLeak("fiche au forfait");
+await page.click("#ws-close"); await sleep(150);
+check("liste des ouvriers : forfait et patron rappelés, pas de « tarifs à renseigner »", ((t) => t.includes("forfait facturé " + eur(3700) + " par mois") && t.includes("patron, sans salaire") && !t.includes("Tarifs à renseigner"))(
+  (await page.$eval(`#workers-table tr[data-id="${f9boss}"]`, (el) => el.textContent)).replace(/[  ]/g, " ")));
+await page.click("#tab-calendrier"); await page.waitForSelector("#cal");
+const f9d1 = await page.evaluate((id) => { const a = window.pointage, t = a.summary.totals, w = a.summary.workers.get(id);
+  return { labour: t.labour, due: t.due, pay: t.pay, margin: t.margin, un: t.labourUnallocated, w: w && { labour: w.labour, un: w.labourUnallocated, mode: w.billMode, pay: w.payTotal, margin: w.margin } }; }, f9boss);
+check("d'office sans heures : 3700 € de plus à facturer et en marge, rien de plus à payer", f9d1.labour === f9r2(f9before.labour + 3700) && f9d1.due === f9r2(f9before.due + 3700) && f9d1.pay === f9before.pay
+  && f9d1.margin === f9r2(f9before.margin + 3700) && f9d1.un === 3700 && f9d1.w.mode === "fixed" && f9d1.w.pay === 0, JSON.stringify(f9d1));
+check("calendrier : le forfait sans heures est signalé sous la main-d'œuvre", (await text("#kpi-labour-sub")) === "dont " + eur(3700) + " de forfait sans heures", await text("#kpi-labour-sub"));
+await page.click("#kpi-margin-tile"); await page.waitForSelector("#margin-dialog");
+check("marge : forfait sans heures sur sa ligne, total inchangé", (await text("#margin-unallocated-forfait")).includes(eur(3700)) && (await text("#margin-sites-total")) === eur(f9d1.margin)
+  && (await text(`#margin-workers tr[data-id="${f9boss}"]`)).includes("Patron"), await text("#margin-sites"));
+await noLeak("marge avec forfait sans heures"); await page.click("#margin-close"); await sleep(100);
+// avec des heures : 8 h sur un chantier (sans tarif) et 2 h à l'usine à 30 €/h = 60 € < 3700 → forfait réparti 8/10 et 2/10
+await page.evaluate(async (o) => { const a = window.pointage;
+  await a.saveRef("rates", { workerId: o.boss, typeId: o.tUsine, weekday: 30, saturday: 30, sunday: 30, holiday: 30 });
+  await a.setHours("2026-12-01", o.boss, o.alpha, 8); await a.setHours("2026-12-02", o.boss, o.usine, 2); await a.addPlan(o.alpha, o.boss); await a.addPlan(o.usine, o.boss); a.render(); }, { boss: f9boss, ...ids9 });
+await page.waitForSelector("#cal"); await sleep(150);
+const f9d2 = await page.evaluate((o) => { const a = window.pointage, t = a.summary.totals, w = a.summary.workers.get(o.boss);
+  return { labour: t.labour, un: t.labourUnallocated, missing: t.missing, payMissing: t.payMissing, mode: w.billMode, hourly: w.labourHourly, alpha: w.bySite.get(o.alpha).amount, usine: w.bySite.get(o.usine).amount, margin: w.margin }; }, { boss: f9boss, ...ids9 });
+check("avec des heures : forfait réparti au prorata (2960 € et 740 €), rien de signalé manquant", f9d2.labour === f9d1.labour && f9d2.un === 0 && f9d2.mode === "fixed" && f9d2.hourly === 60 && f9d2.alpha === 2960 && f9d2.usine === 740
+  && f9d2.margin === 3700 && f9d2.missing === f9before.missing && f9d2.payMissing === f9before.payMissing, JSON.stringify(f9d2));
+const f9cell = await page.evaluate(() => { const el = [...document.querySelectorAll("#cal input")].find((i) => i.title && i.title.startsWith("Part du forfait")); return el ? { warn: el.classList.contains("warn"), title: el.title } : null; });
+check("calendrier : la case montre sa part du forfait, sans alerte de tarif", f9cell && !f9cell.warn && f9cell.title.replace(/[  ]/g, " ").includes("Part du forfait du mois") && f9cell.title.replace(/[  ]/g, " ").includes(eur(2960)), JSON.stringify(f9cell));
+check("calendrier : plus de forfait sans heures", (await text("#kpi-labour-sub")) === "" && (await text("#kpi-labour")) === eur(f9d1.labour));
+await shot("27-calendrier-forfait");
+// relevé : le forfait est expliqué, chaque ligne porte sa part
+await page.click("#tab-releves"); await page.waitForSelector("#st-ouvriers"); await page.click("#st-ouvriers"); await page.waitForSelector("#st-workers, #statement");
+if (await page.$("#st-back")) { await page.click("#st-back"); await page.waitForSelector("#st-workers"); }
+check("relevés : repère « Forfait » dans la liste", (await text(`#st-workers tr[data-id="${f9boss}"]`)).includes("Forfait") && (await text(`#st-workers tr[data-id="${f9boss}"]`)).includes(eur(3700)));
+await page.click(`#st-workers tr[data-id="${f9boss}"]`); await page.waitForSelector("#statement");
+const f9st = await text("#statement");
+check("relevé : forfait expliqué, parts par ligne, total 3700", (await text("#st-forfait")).includes("Forfait facturé : " + eur(3700)) && (await text("#st-forfait")).includes(eur(60)) && f9st.includes(eur(2960)) && f9st.includes(eur(740))
+  && (await text("#st-worker-total")) === eur(3700) && !f9st.includes("Manquant"), await text("#st-forfait"));
+await shot("28-releve-forfait"); await noLeak("relevé au forfait");
+// paie : rien à payer au patron
+await page.click("#tab-paie"); await page.waitForSelector("#pay-table");
+const f9pay = await text(`#pay-table tr[data-id="${f9boss}"]`);
+check("paie : patron, salaire 0, marge 3700", f9pay.includes("Patron") && f9pay.includes(eur(0)) && f9pay.includes(eur(3700)) && !f9pay.includes("manquant"), f9pay);
+await page.click(`#pay-table tr[data-id="${f9boss}"]`); await page.waitForSelector("#pay-statement");
+check("paie du patron : pas de salaire, pas de tarif manquant", (await text("#pay-nopay")).startsWith("Patron : pas de salaire") && (await text("#pay-worker-total")) === eur(0) && !(await text("#pay-statement")).includes("Manquant"));
+await page.click("#pay-margin-one"); await page.waitForSelector("#margin-dialog");
+const f9calc = await text("#margin-calc");
+check("marge du patron : forfait facturé, aucun salaire", (await text("#margin-total")) === eur(3700) && f9calc.includes("Forfait facturé du mois") && f9calc.includes("+ " + eur(3700)) && f9calc.includes("Salaire : aucun, c'est le patron")
+  && (await text("#margin-sites")).includes(eur(2960)) && (await text("#margin-sites-total")) === eur(3700), f9calc);
+await shot("29-marge-patron"); await noLeak("marge du patron"); await page.click("#margin-close"); await sleep(100);
+// les heures d'usine dépassent le forfait : 2 h à 2000 €/h = 4000 € > 3700 → ce sont elles qui sont facturées, le chantier à 0
+await page.evaluate(async (o) => { const a = window.pointage; await a.saveRef("rates", { workerId: o.boss, typeId: o.tUsine, weekday: 2000, saturday: 2000, sunday: 2000, holiday: 2000 }); a.render(); }, { boss: f9boss, ...ids9 });
+await sleep(150);
+const f9d3 = await page.evaluate((o) => { const w = window.pointage.summary.workers.get(o.boss); return { mode: w.billMode, labour: w.labour, extra: w.billExtra, alpha: w.bySite.get(o.alpha).amount, usine: w.bySite.get(o.usine).amount, missing: w.missing, margin: w.margin }; }, { boss: f9boss, ...ids9 });
+check("heures au tarif au-dessus du forfait : elles sont facturées (4000 €), le chantier à 0 sans alerte", f9d3.mode === "over" && f9d3.labour === 4000 && f9d3.extra === 300 && f9d3.alpha === 0 && f9d3.usine === 4000 && f9d3.missing === 0 && f9d3.margin === 4000, JSON.stringify(f9d3));
+await page.click("#tab-releves"); await page.waitForSelector("#statement");
+check("relevé : dépassement expliqué", (await text("#st-forfait")).includes("au-dessus du forfait de " + eur(3700)) && (await text("#st-worker-total")) === eur(4000) && !(await text("#statement")).includes("Manquant"), await text("#st-forfait"));
+await noLeak("relevé forfait dépassé");
+// sauf indication contraire : un montant tapé pour le mois remplace tout, puis retour au calcul
+await page.click("#st-sheet"); await page.waitForSelector("#worker-sheet");
+check("fiche : dépassement signalé", (await text("#ws-bill-mode")) === "Forfait dépassé par les heures au tarif" && (await text("#ws-total")) === "total à facturer " + eur(4000));
+await page.click("#ws-bm"); await page.keyboard.type("4200"); await page.keyboard.press("Tab"); await settle();
+check("montant du mois : il remplace le forfait et les heures", (await text("#ws-total")) === "total à facturer " + eur(4200) && (await text("#ws-bill-mode")) === "Montant du mois indiqué"
+  && (await page.evaluate((id) => { const b = window.pointage.billMonths.find((x) => x.workerId === id); return b && b.month === "2026-12-01" && b.amount === 4200; }, f9boss)), await text("#ws-month"));
+await page.$eval("#ws-bm", (el) => { el.value = "0"; el.dispatchEvent(new Event("change", { bubbles: true })); }); await settle();
+check("montant du mois à 0 : rien de facturé ce mois-là", (await text("#ws-total")) === "total à facturer " + eur(0) && (await page.$eval("#ws-bm", (el) => el.value)) === "0", await text("#ws-month"));
+await page.$eval("#ws-bm", (el) => { el.value = ""; el.dispatchEvent(new Event("change", { bubbles: true })); }); await settle();
+check("montant du mois retiré : retour au calcul", (await text("#ws-total")) === "total à facturer " + eur(4000) && (await page.evaluate((id) => !window.pointage.billMonths.some((x) => x.workerId === id), f9boss)));
+// mois de départ vidé : plus rien d'office (seulement les mois travaillés) ; remis : d'office à nouveau
+await page.$eval("#ws-bff", (el) => { el.value = ""; el.dispatchEvent(new Event("change", { bubbles: true })); }); await settle(); await sleep(100);
+check("mois de départ vidé : enregistré vide", (await page.evaluate((id) => window.pointage.ref.workers.find((w) => w.id === id).billFixedFrom, f9boss)) === null && (await page.$eval("#ws-bf", (el) => el.value)) === "3700");
+await page.$eval("#ws-bff", (el) => { el.value = "2026-12"; el.dispatchEvent(new Event("change", { bubbles: true })); }); await settle(); await sleep(100);
+check("mois de départ remis", (await page.evaluate((id) => window.pointage.ref.workers.find((w) => w.id === id).billFixedFrom, f9boss)) === "2026-12-01");
+await page.click("#ws-close"); await sleep(150);
+// d'office les mois suivants, pas les mois d'avant le départ
+await page.evaluate(async (o) => { const a = window.pointage; await a.saveRef("rates", { workerId: o.boss, typeId: o.tUsine, weekday: 30, saturday: 30, sunday: 30, holiday: 30 }); }, { boss: f9boss, ...ids9 });
+await page.click("#tab-calendrier"); await page.waitForSelector("#cal, .empty"); await page.click("#month-next"); await sleep(250);
+const f9jan = await page.evaluate((id) => { const a = window.pointage, w = a.summary.workers.get(id); return { month: a.monthKey(), w: w && { labour: w.labour, hours: w.hoursTotal, un: w.labourUnallocated }, due: a.summary.totals.due }; }, f9boss);
+check("mois suivant sans heures : forfait compté d'office", f9jan.month === "2027-01" && f9jan.w && f9jan.w.labour === 3700 && f9jan.w.hours === 0 && f9jan.w.un === 3700, JSON.stringify(f9jan));
+await page.click("#tab-releves"); await sleep(150);
+if (await page.$("#st-back")) { await page.click("#st-back"); await page.waitForSelector("#st-workers"); }
+check("mois suivant : le patron figure au relevé sans heures", (await page.$(`#st-workers tr[data-id="${f9boss}"]`)) !== null && (await text(`#st-workers tr[data-id="${f9boss}"]`)).includes(eur(3700)));
+await page.click(`#st-workers tr[data-id="${f9boss}"]`); await page.waitForSelector("#statement");
+check("relevé sans heures : forfait rattaché à aucun lieu", (await text("#statement")).includes("Aucune heure ce mois : le forfait n'est rattaché à aucun lieu.") && (await text("#st-worker-total")) === eur(3700));
+await noLeak("relevé au forfait sans heures");
+await page.click("#st-back"); await sleep(100);
+await page.click("#tab-calendrier"); await page.waitForSelector("#cal, .empty"); await page.click("#month-prev"); await sleep(200); await page.click("#month-prev"); await sleep(250);
+const f9nov = await page.evaluate((id) => ({ month: window.pointage.monthKey(), has: window.pointage.summary.workers.has(id) }), f9boss);
+check("mois d'avant le départ : rien d'office", f9nov.month === "2026-11" && f9nov.has === false, JSON.stringify(f9nov));
+await page.click("#month-next"); await page.waitForSelector("#cal"); await sleep(200);
+// russe : les nouveaux textes sont traduits
+await page.click("#lang-toggle"); await page.waitForSelector("#cal"); await ru("calendrier avec forfait");
+await page.click("#tab-releves"); await page.waitForSelector("#st-workers, #statement");
+if (await page.$("#st-back")) { await page.click("#st-back"); await page.waitForSelector("#st-workers"); }
+await page.click(`#st-workers tr[data-id="${f9boss}"]`); await page.waitForSelector("#statement"); await ru("relevé au forfait");
+await page.click("#st-sheet"); await page.waitForSelector("#worker-sheet"); await ru("fiche au forfait"); await page.click("#ws-close"); await sleep(150);
+await page.click("#st-back"); await sleep(100);
+await page.click("#tab-paie"); await page.waitForSelector("#pay-table, #pay-statement");
+if (await page.$("#pay-back")) { await page.click("#pay-back"); await page.waitForSelector("#pay-table"); }
+await ru("paie avec patron");
+await page.click(`#pay-table tr[data-id="${f9boss}"]`); await page.waitForSelector("#pay-statement"); await ru("paie du patron");
+await page.click("#pay-margin-one"); await page.waitForSelector("#margin-dialog"); await ru("marge du patron"); await page.click("#margin-close"); await sleep(100);
+await page.click("#pay-back"); await sleep(100);
+await page.click("#tab-jour"); await sleep(150); await ru("jour");
+await page.click("#tab-parametres"); await page.click("#set-ouvriers"); await sleep(100); await ru("ouvriers avec forfait");
+await page.click("#lang-toggle"); await sleep(100);
+// retour à l'état d'avant : heures, tarif et patron d'essai retirés
+await page.evaluate(async (o) => { const a = window.pointage; await a.setHours("2026-12-01", o.boss, o.alpha, 0); await a.setHours("2026-12-02", o.boss, o.usine, 0);
+  await a.removePlan((x) => x.workerId === o.boss);
+  await a.removeRef("workers", a.ref.workers.find((w) => w.id === o.boss)); a.render(); }, { boss: f9boss, ...ids9 });
+await sleep(150);
+const f9after = await page.evaluate(() => { const t = window.pointage.summary.totals; return { labour: t.labour, due: t.due, pay: t.pay, margin: t.margin, missing: t.missing, payMissing: t.payMissing }; });
+check("patron d'essai retiré : totaux revenus à l'identique", JSON.stringify(f9after) === JSON.stringify(f9before), JSON.stringify([f9before, f9after]));
+
 // --- 10. Thème sombre et mobile
 await page.click("#theme-toggle"); await page.click("#tab-calendrier"); await page.waitForSelector("#cal"); await shot("11-calendrier-sombre");
 await page.setViewport({ width: 400, height: 800 }); await sleep(100); await shot("12-mobile-calendrier");
@@ -522,7 +653,7 @@ const FAKE = `window.supabase = { createClient(url, key) {
   window.__created = { url, key };
   let session = sessionStorage.getItem("fake-session");
   const db = JSON.parse(sessionStorage.getItem("fake-db") || "null") || { place_types: [{ id: "t-ch", name: "Chantier" }, { id: "t-us", name: "Usine" }],
-    sites: [], workers: [], rates: [], site_rates: [], pay_rates: [], holidays: [{ day: "2026-12-25", label: "Noël" }], entries: [], expenses: [], commission_bases: [] };
+    sites: [], workers: [], rates: [], site_rates: [], pay_rates: [], holidays: [{ day: "2026-12-25", label: "Noël" }], entries: [], expenses: [], commission_bases: [], bill_fixed_months: [] };
   const persist = () => sessionStorage.setItem("fake-db", JSON.stringify(db));
   const from = (table) => {
     const st = { op: "select", filters: [], orders: [], range: null };
@@ -685,6 +816,22 @@ check("en ligne : fixe mensuel enregistré dans sa colonne", (await p2.evaluate(
   && !("payFixedMonth" in (await p2.evaluate(() => JSON.parse(sessionStorage.getItem("fake-db")).workers[0]))) && (await t2("#ws-pay")).includes(eur(3700)), await t2("#ws-pay"));
 await p2.$eval("#ws-pf", (el) => { el.value = ""; el.dispatchEvent(new Event("change", { bubbles: true })); }); await settle2();
 await p2.$eval("#ws-cp", (el) => { el.value = ""; el.dispatchEvent(new Event("change", { bubbles: true })); }); await settle2();
+// forfait facturé, mois de départ et patron : envoyés dans leurs colonnes ; montant du mois dans sa table
+await p2.click("#ws-bf"); await p2.keyboard.type("3700"); await p2.keyboard.press("Tab"); await settle2();
+await p2.click("#ws-np"); await settle2();
+const wF = (await p2.evaluate(() => JSON.parse(sessionStorage.getItem("fake-db")).workers))[0];
+check("en ligne : forfait, mois de départ et patron enregistrés dans leurs colonnes", wF.bill_fixed_month === 3700 && wF.bill_fixed_from === "2026-12-01" && wF.no_pay === true
+  && !("billFixedMonth" in wF) && !("noPay" in wF), JSON.stringify(wF));
+check("en ligne : forfait facturé, rien à payer", (await t2("#ws-total")) === "total à facturer " + eur(3800) && (await t2("#ws-pay")).includes(eur(0)), await t2("#ws-month"));
+await p2.click("#ws-bm"); await p2.keyboard.type("4200"); await p2.keyboard.press("Tab"); await settle2();
+const bmDb = (await p2.evaluate(() => JSON.parse(sessionStorage.getItem("fake-db")).bill_fixed_months))[0] || {};
+check("en ligne : montant du mois enregistré dans ses colonnes", bmDb.worker_id === o.w && bmDb.month === "2026-12-01" && bmDb.amount === 4200 && !("workerId" in bmDb)
+  && (await t2("#ws-total")) === "total à facturer " + eur(4300), JSON.stringify(bmDb));
+await p2.$eval("#ws-bm", (el) => { el.value = ""; el.dispatchEvent(new Event("change", { bubbles: true })); }); await settle2();
+check("en ligne : montant du mois retiré de la base", (await p2.evaluate(() => JSON.parse(sessionStorage.getItem("fake-db")).bill_fixed_months.length)) === 0);
+await p2.click("#ws-np"); await settle2();
+await p2.$eval("#ws-bf", (el) => { el.value = ""; el.dispatchEvent(new Event("change", { bubbles: true })); }); await settle2();
+check("en ligne : forfait retiré, retour aux heures × tarif", (await p2.evaluate(() => JSON.parse(sessionStorage.getItem("fake-db")).workers[0].bill_fixed_month)) === 0 && (await t2("#ws-total")) === "total à facturer " + eur(500), await t2("#ws-total"));
 await p2.click("#ws-close"); await sleep(150);
 await noLeak("calendrier en ligne", p2);
 await p2.screenshot({ path: new URL("shots/15-en-ligne.png", import.meta.url).pathname });

@@ -46,6 +46,23 @@ alter table public.workers add constraint workers_commission_base_check
 alter table public.workers add column if not exists pay_fixed_month numeric(10,2) not null default 0
   check (pay_fixed_month >= 0);
 
+-- Forfait facturé par mois : l'ouvrier est facturé ce montant à la place de ses heures × tarif (réparti sur les lieux
+-- au prorata de ses heures). Si ses heures au tarif facturé dépassent le forfait, ce sont elles qui sont facturées.
+-- bill_fixed_from : mois à partir duquel le forfait est dû d'office, même sans heures (vide = seulement les mois travaillés).
+-- no_pay : le patron, sans salaire ; ce qu'il facture va entièrement dans la marge.
+alter table public.workers add column if not exists bill_fixed_month numeric(10,2) not null default 0
+  check (bill_fixed_month >= 0);
+alter table public.workers add column if not exists bill_fixed_from date;
+alter table public.workers add column if not exists no_pay boolean not null default false;
+
+-- Montant facturé indiqué à la main pour un ouvrier au forfait, pour un mois donné (« sauf indication contraire »).
+create table if not exists public.bill_fixed_months (
+  worker_id uuid not null references public.workers(id) on delete cascade,
+  month     date not null,
+  amount    numeric(12,2) not null check (amount >= 0),
+  primary key (worker_id, month)
+);
+
 -- Montant sur lequel s'applique la commission d'un ouvrier pour un mois donné (« month » = premier jour du mois).
 create table if not exists public.commission_bases (
   worker_id uuid not null references public.workers(id) on delete cascade,
@@ -199,7 +216,7 @@ grant select, insert, update, delete on public.acces to service_role;
 do $$
 declare t text;
 begin
-  foreach t in array array['place_types','sites','workers','rates','site_rates','pay_rates','holidays','entries','expenses','plan','commission_bases'] loop
+  foreach t in array array['place_types','sites','workers','rates','site_rates','pay_rates','holidays','entries','expenses','plan','commission_bases','bill_fixed_months'] loop
     execute format('alter table public.%I enable row level security', t);
     execute format('revoke all on public.%I from anon', t);
     execute format('grant select, insert, update, delete on public.%I to authenticated', t);

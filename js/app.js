@@ -1,6 +1,6 @@
 // Démarrage, état partagé et navigation.
 import { createStore, uuid } from "./store.js";
-import { MONTHS, daysInMonth, ymd, makeContext, summarize } from "./calc.js";
+import { MONTHS, daysInMonth, ymd, makeContext, summarize, priceEntry } from "./calc.js";
 import { h, fill, toast, confirmDialog, PHONE_QUERY } from "./ui.js";
 import { T, tr, LANGS, getLang, setLang, initLang } from "./i18n.js";
 import { renderCalendar } from "./views/calendar.js";
@@ -33,6 +33,7 @@ const app = {
   expenses: [],
   plan: [],        // lignes du planning du mois affiché (lieux et ouvriers prévus, avec ou sans heures)
   bases: [],       // montants indiqués à la main pour la commission, pour le mois affiché
+  billMonths: [],  // montants facturés indiqués à la main pour les ouvriers au forfait, pour le mois affiché
   summary: null,
   view: "calendrier",
   ui: {},          // état propre à chaque vue (onglet, sélection…)
@@ -50,7 +51,9 @@ const app = {
     this.ref = await this.store.loadRef();
     this.ctx = makeContext(this.ref);
   },
-  recompute() { this.summary = summarize(this.ctx, this.entries, this.expenses, this.bases); },
+  recompute() { this.summary = summarize(this.ctx, this.entries, this.expenses, this.bases, { month: this.monthKey(), billMonths: this.billMonths }); },
+  /** Une saisie chiffrée comme dans les totaux du mois : sa part du forfait si l'ouvrier est au forfait, sinon heures × tarif. */
+  priced(entry) { return this.summary.lines.get(entry.workerId + "|" + entry.date + "|" + entry.siteId) || priceEntry(this.ctx, entry); },
   async loadMonth() {
     const [from, to] = this.monthRange();
     const data = await this.store.loadRange(from, to);
@@ -58,6 +61,7 @@ const app = {
     this.expenses = data.expenses;
     this.plan = data.plan || [];
     this.bases = data.bases || [];
+    this.billMonths = data.billMonths || [];
     this.recompute();
   },
 
@@ -99,6 +103,17 @@ const app = {
     this.recompute();
     try { await this.write(() => (amount === null ? this.store.remove("bases", row) : this.store.upsert("bases", row))); }
     catch (e) { this.bases = before; this.recompute(); throw e; }
+  },
+  /** Montant facturé pour un ouvrier au forfait, pour le mois affiché, à la place de son forfait. null = retour au forfait. */
+  async setBillMonth(workerId, amount) {
+    const month = this.monthRange()[0];
+    const before = this.billMonths;
+    const row = { workerId, month, amount };
+    this.billMonths = before.filter((b) => !(b.workerId === workerId && b.month === month));
+    if (amount !== null) this.billMonths.push(row);
+    this.recompute();
+    try { await this.write(() => (amount === null ? this.store.remove("billMonths", row) : this.store.upsert("billMonths", row))); }
+    catch (e) { this.billMonths = before; this.recompute(); throw e; }
   },
   /** Inscrit un lieu, un ouvrier ou les deux au planning du mois affiché. Enregistré pour tous les comptes. */
   async addPlan(siteId, workerId) {
@@ -143,7 +158,7 @@ const app = {
   async removeRef(name, row) {
     await this.write(() => this.store.remove(name, row));
     if (name === "sites") this.plan = this.plan.filter((p) => p.siteId !== row.id);
-    if (name === "workers") { this.plan = this.plan.filter((p) => p.workerId !== row.id); this.bases = this.bases.filter((b) => b.workerId !== row.id); }
+    if (name === "workers") { this.plan = this.plan.filter((p) => p.workerId !== row.id); this.bases = this.bases.filter((b) => b.workerId !== row.id); this.billMonths = this.billMonths.filter((b) => b.workerId !== row.id); }
     await this.loadRef();
     this.recompute();
   },
